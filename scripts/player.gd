@@ -7,11 +7,15 @@ extends CharacterBody3D
 ## - Everyone else just shows it, smoothly following the owner's updates.
 ##
 ## Riding things (the key trick for a vehicle game):
-## When standing on something in the "rideable" group (the test platform now,
-## the vehicle later), the owner sends its position RELATIVE TO THAT OBJECT.
-## Other players then place it relative to their own copy of the object.
-## Players riding a moving vehicle then stay glued to it on every screen,
-## instead of lagging behind and sliding around.
+## When standing on a vehicle (its Walkable body), the player moves in the
+## VEHICLE'S OWN SPACE: every tick we first move along with the vehicle
+## exactly, then walk relative to it. The owner also sends its position
+## relative to the vehicle, and other players place it relative to their own
+## copy of the vehicle. Riders stay glued to it on every screen.
+##
+## Driving: the vehicle's host decides who sits in the driver seat
+## (vehicle.driver_id). A player who sees their own id there is driving. They
+## stand at the seat and send their WASD input to the vehicle.
 
 const WALK_SPEED := 6.0
 const JUMP_VELOCITY := 6.5
@@ -21,9 +25,16 @@ const TURN_SPEED := 12.0
 const MOUSE_SENSITIVITY := 0.0025
 const MIN_PITCH := -1.2
 const MAX_PITCH := 0.5
+const CAMERA_HEIGHT := 1.5
+const WALK_CAMERA_DISTANCE := 5.0
+const DRIVE_CAMERA_DISTANCE := 9.0
 const FALL_RESPAWN_HEIGHT := -25.0
-## Physics layer 1: ground, props and vehicles (see Project Settings > Layer Names).
-const WORLD_LAYER := 1
+## Physics layers 1 "world" + 3 "walkable" (bit values 1 + 4): what we stand on.
+const STAND_MASK := 1 | 4
+## Physics layer 3 "walkable" (bit value 4): vehicles' walkable bodies.
+const WALKABLE_MASK := 4
+## While in the air, we keep riding a vehicle as long as it's this close below us.
+const AIR_RIDE_DISTANCE := 4.0
 ## How quickly other players' characters catch up to new network data.
 const REMOTE_SMOOTHING := 18.0
 
@@ -46,7 +57,13 @@ var gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity")
 # Owner-side state
 var _camera_yaw := 0.0
 var _camera_pitch := -0.35
-var _ride_body: Node3D = null
+var _driving: Vehicle = null
+## The vehicle we're standing on (or jumping above), or null.
+var _riding: Vehicle = null
+## The vehicle's pose last tick, to work out how far it moved since.
+var _ride_frame := Transform3D.IDENTITY
+## How fast the vehicle carried us last tick (world space). Kept when we leave.
+var _ride_velocity := Vector3.ZERO
 
 # Remote-side state (what we're currently showing)
 var _has_received_state := false
@@ -54,6 +71,7 @@ var _shown_frame := ""
 var _shown_local := Vector3.ZERO
 var _shown_yaw := 0.0
 
+@onready var collision_shape: CollisionShape3D = $CollisionShape3D
 @onready var model: Node3D = $Model
 @onready var body_mesh: MeshInstance3D = $Model/Body
 @onready var name_label: Label3D = $NameLabel
@@ -83,14 +101,21 @@ func _ready() -> void:
 func _setup_local_player() -> void:
 	camera.current = true
 	spring_arm.add_excluded_object(get_rid())
+	spring_arm.spring_length = WALK_CAMERA_DISTANCE
+	# We carry ourselves along with vehicles (see _carry_with_vehicle), so tell
+	# Godot not to also do it for the walkable layer.
+	platform_floor_layers = 0xFFFFFFFF ^ WALKABLE_MASK
 	display_name = Network.player_name
 	_respawn()
 	_capture_mouse(true)
 
 
 func _setup_remote_player() -> void:
-	# Remote characters are positioned by network data, not by physics.
+	# Remote characters are positioned by network data in _process, not by
+	# physics, so physics interpolation must leave them alone.
+	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	set_physics_process(false)
+	collision_shape.disabled = true
 	camera_pivot.queue_free()
 	# Hidden until the first update arrives, so they don't flash at (0, 0, 0).
 	visible = false
@@ -112,9 +137,14 @@ func _respawn() -> void:
 		var point: Node3D = points[absi(name.to_int()) % points.size()]
 		spawn = point.global_position
 	spawn += Vector3(randf_range(-0.75, 0.75), 0.0, randf_range(-0.75, 0.75))
-	global_position = spawn
+	_teleport(spawn)
+
+
+func _teleport(target: Vector3) -> void:
+	global_position = target
 	velocity = Vector3.ZERO
-	_ride_body = null
+	_riding = null
+	reset_physics_interpolation()
 
 
 # --- Owner: input & movement ------------------------------------------------
@@ -135,12 +165,20 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _physics_process(delta: float) -> void:
 	# Only runs for the owner (disabled for remote players in _ready).
+	_update_driving_state()
+	_handle_vehicle_keys()
 
-	# Turn along with rotating platforms/vehicles we're standing on.
-	if is_on_floor():
-		var spin := get_platform_angular_velocity().y * delta
-		_camera_yaw += spin
-		model.rotation.y += spin
+	if _driving:
+		_drive(delta)
+	else:
+		_walk(delta)
+
+	_write_sync_state()
+
+
+func _walk(delta: float) -> void:
+	if _riding:
+		_carry_with_vehicle(delta)
 
 	if not is_on_floor():
 		velocity.y -= gravity * delta
@@ -158,7 +196,7 @@ func _physics_process(delta: float) -> void:
 	velocity.x = horizontal.x
 	velocity.z = horizontal.y
 
-	# Godot's CharacterBody3D carries us along with moving floors automatically.
+	# On a vehicle, this is our walking relative to it (we were carried above).
 	move_and_slide()
 
 	if direction.length_squared() > 0.01:
@@ -168,42 +206,170 @@ func _physics_process(delta: float) -> void:
 	if global_position.y < FALL_RESPAWN_HEIGHT:
 		_respawn()
 
-	_update_ride_body()
-	_write_sync_state()
+	_update_riding()
 
 
-func _process(delta: float) -> void:
-	if is_multiplayer_authority():
-		camera_pivot.rotation.y = _camera_yaw
-		spring_arm.rotation.x = _camera_pitch
-	else:
-		_update_remote(delta)
+func _drive(delta: float) -> void:
+	if _riding != _driving:
+		_start_riding(_driving)
+	_carry_with_vehicle(delta) # Turns the camera with the vehicle.
+
+	# Stand at the driver seat, facing forward (vehicles face +Z).
+	global_position = _driving.seat_transform().origin
+	velocity = Vector3.ZERO
+	model.rotation.y = _yaw_of(_driving.frame_transform) + PI
+
+	var throttle := Input.get_axis("move_back", "move_forward")
+	var steer := Input.get_axis("move_left", "move_right")
+	_driving.send_input(throttle, steer, Input.is_action_pressed("jump"))
 
 
-func _update_ride_body() -> void:
-	if not is_on_floor():
-		return # Keep the old one mid-jump, so jumping on a vehicle stays smooth.
-	# Look straight down to see what we're standing on. (Godot's slide collisions
-	# can skip the floor on ticks where we're walking, so we don't rely on them.)
+## Are we in a driver seat? The host decides; we just follow what it says.
+func _update_driving_state() -> void:
+	var my_id := name.to_int()
+	var now_driving: Vehicle = null
+	for vehicle: Vehicle in get_tree().get_nodes_in_group("vehicles"):
+		if vehicle.driver_id == my_id:
+			now_driving = vehicle
+			break
+	if now_driving == _driving:
+		return
+
+	if _driving: # Just got out: step off to the side, keeping the vehicle's speed.
+		var carried := _ride_velocity
+		collision_shape.disabled = false
+		spring_arm.spring_length = WALK_CAMERA_DISTANCE
+		_teleport(_driving.exit_transform().origin)
+		velocity = carried
+	_driving = now_driving
+	if _driving: # Just got in.
+		collision_shape.disabled = true
+		spring_arm.spring_length = DRIVE_CAMERA_DISTANCE
+		_start_riding(_driving)
+		_camera_yaw = _yaw_of(_driving.frame_transform) + PI # Camera behind the vehicle.
+		reset_physics_interpolation()
+
+
+func _handle_vehicle_keys() -> void:
+	var nearby := _nearest_free_vehicle()
+	for vehicle: Vehicle in get_tree().get_nodes_in_group("vehicles"):
+		vehicle.show_seat_prompt(vehicle == nearby)
+
+	if Input.is_action_just_pressed("interact"):
+		if _driving:
+			_driving.request_exit()
+		elif nearby:
+			nearby.request_enter()
+
+	if Input.is_action_just_pressed("reset_vehicle"):
+		var target: Vehicle = _driving if _driving else _nearest_vehicle()
+		if target:
+			target.request_reset()
+
+
+func _nearest_free_vehicle() -> Vehicle:
+	if _driving:
+		return null
+	for vehicle: Vehicle in get_tree().get_nodes_in_group("vehicles"):
+		if vehicle.can_reach_seat(global_position):
+			return vehicle
+	return null
+
+
+func _nearest_vehicle() -> Vehicle:
+	var best: Vehicle = null
+	var best_distance := INF
+	for vehicle: Vehicle in get_tree().get_nodes_in_group("vehicles"):
+		var distance := global_position.distance_to(vehicle.global_position)
+		if distance < best_distance:
+			best = vehicle
+			best_distance = distance
+	return best
+
+
+# --- Riding vehicles ----------------------------------------------------------
+
+## Move with the vehicle exactly as far as it moved (and turned) since last tick.
+func _carry_with_vehicle(delta: float) -> void:
+	if not is_instance_valid(_riding) or not _riding.is_inside_tree():
+		_riding = null
+		return
+	var new_frame := _riding.frame_transform
+	var motion := new_frame * _ride_frame.affine_inverse()
+	var old_position := global_position
+	global_position = motion * global_position
+	_ride_velocity = (global_position - old_position) / delta
+
+	var spin := wrapf(_yaw_of(new_frame) - _yaw_of(_ride_frame), -PI, PI)
+	_camera_yaw += spin
+	model.rotation.y += spin
+	velocity = velocity.rotated(Vector3.UP, spin)
+	_ride_frame = new_frame
+
+
+func _start_riding(vehicle: Vehicle) -> void:
+	if vehicle == _riding:
+		return
+	if _riding:
+		_stop_riding()
+	_riding = vehicle
+	_ride_frame = vehicle.frame_transform
+	_ride_velocity = Vector3.ZERO
+
+
+func _stop_riding() -> void:
+	# Keep the vehicle's momentum, like jumping off a moving truck.
+	velocity += _ride_velocity
+	_ride_velocity = Vector3.ZERO
+	_riding = null
+
+
+## Decide whether we're on a vehicle, based on what's below us.
+func _update_riding() -> void:
+	if is_on_floor():
+		# Look straight down. (Godot's slide collisions can skip the floor on
+		# ticks where we're walking, so we don't rely on them.)
+		var hit := _ray_down(0.5, STAND_MASK)
+		if hit.is_empty():
+			return # On an edge with nothing right below: keep what we had.
+		var vehicle := _vehicle_of(hit.collider)
+		if vehicle:
+			_start_riding(vehicle)
+		elif _riding:
+			_stop_riding()
+	elif _riding:
+		# In the air: keep riding while the vehicle is still below us, so jumping
+		# around on a moving vehicle works. Fell off the side? Let go.
+		var hit := _ray_down(AIR_RIDE_DISTANCE, WALKABLE_MASK)
+		if hit.is_empty() or _vehicle_of(hit.collider) != _riding:
+			_stop_riding()
+
+
+func _ray_down(length: float, mask: int) -> Dictionary:
 	var query := PhysicsRayQueryParameters3D.create(
 			global_position + Vector3.UP * 0.5,
-			global_position + Vector3.DOWN * 0.5,
-			WORLD_LAYER, [get_rid()])
-	var hit := get_world_3d().direct_space_state.intersect_ray(query)
-	if hit.is_empty():
-		return # Standing on an edge with nothing right below: keep what we had.
-	var collider: Object = hit.collider
-	_ride_body = collider if collider is Node3D and collider.is_in_group("rideable") else null
+			global_position + Vector3.DOWN * length,
+			mask, [get_rid()])
+	return get_world_3d().direct_space_state.intersect_ray(query)
+
+
+func _vehicle_of(collider: Object) -> Vehicle:
+	# A vehicle's Walkable body points at its vehicle ("ride_frame").
+	if collider is Node and collider.is_in_group("rideable"):
+		return collider.get_meta("ride_frame", null) as Vehicle
+	return null
 
 
 func _write_sync_state() -> void:
-	if is_instance_valid(_ride_body) and _ride_body.is_inside_tree():
-		var frame := _ride_body.global_transform
-		sync_frame = str(_ride_body.get_path())
+	if is_instance_valid(_riding) and _riding.is_inside_tree():
+		# frame_transform is where the vehicle is THIS tick. (A physics body's
+		# global_transform still says where it was at the end of the last tick.)
+		var frame := _riding.frame_transform
+		sync_frame = str(_riding.get_path())
 		sync_position = frame.affine_inverse() * global_position
 		sync_yaw = model.rotation.y - _yaw_of(frame)
 	else:
-		_ride_body = null
+		_riding = null
 		sync_frame = ""
 		sync_position = global_position
 		sync_yaw = model.rotation.y
@@ -213,6 +379,25 @@ func _capture_mouse(captured: bool) -> void:
 	if captured and get_viewport().gui_get_focus_owner() != null:
 		return # Don't steal the mouse while a menu text box is focused.
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if captured else Input.MOUSE_MODE_VISIBLE
+
+
+# --- Every frame ------------------------------------------------------------
+
+func _process(delta: float) -> void:
+	if is_multiplayer_authority():
+		_update_camera()
+	else:
+		_update_remote(delta)
+
+
+func _update_camera() -> void:
+	# The camera rig is top-level with physics interpolation off: we place it
+	# every rendered frame at the character's smoothed (interpolated) position,
+	# so mouse look stays instant and movement looks smooth at any refresh rate.
+	camera_pivot.global_position = get_global_transform_interpolated().origin \
+			+ Vector3.UP * CAMERA_HEIGHT
+	camera_pivot.global_rotation = Vector3(0.0, _camera_yaw, 0.0)
+	spring_arm.rotation.x = _camera_pitch
 
 
 # --- Remote: display --------------------------------------------------------
@@ -248,11 +433,12 @@ func _update_remote(delta: float) -> void:
 	model.rotation.y = _yaw_of(frame) + _shown_yaw
 
 
+## Where a ridden object is drawn this frame (smoothed between physics ticks).
 func _frame_transform(frame_path: String) -> Transform3D:
 	if frame_path.is_empty():
 		return Transform3D.IDENTITY
 	var node := get_node_or_null(frame_path) as Node3D
-	return node.global_transform if node else Transform3D.IDENTITY
+	return node.get_global_transform_interpolated() if node else Transform3D.IDENTITY
 
 
 static func _yaw_of(t: Transform3D) -> float:
