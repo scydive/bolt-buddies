@@ -30,7 +30,7 @@ const MIN_PITCH := -1.2
 const MAX_PITCH := 0.5
 const CAMERA_HEIGHT := 1.5
 ## The camera looks over the right shoulder, so the middle of the screen (where
-## the crosshair aims) isn't hidden behind our own body. Centred when driving.
+## parts are aimed) isn't hidden behind our own body. Centred when driving.
 const CAMERA_SHOULDER := 0.8
 const WALK_CAMERA_DISTANCE := 5.0
 const DRIVE_CAMERA_DISTANCE := 9.0
@@ -52,7 +52,7 @@ const KNOCKBACK_SPEED_FACTOR := 1.3
 const KNOCKBACK_SIDEWAYS := 3.0
 ## After landing from a launch, how long you lie there (ragdolling) before
 ## getting back up (seconds).
-const GETUP_DELAY := 0.8
+const GETUP_DELAY := 1.4
 ## How far from you (m) you can place or take parts.
 const BUILD_REACH := 6.0
 const GHOST_OK_COLOR := Color(0.3, 1.0, 0.4, 0.45)

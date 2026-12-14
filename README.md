@@ -34,7 +34,7 @@ Your Godot .NET build opens this project fine; GDScript works in both builds.
   holding the wheel, carrying parts overhead, and squashing on landing.
 - When a player gets launched, the bean goes limp and flops about (a visual ragdoll). It gets back up after landing.
   Each screen simulates its own ragdoll, so it adds no network traffic.
-- Over-the-shoulder camera and a crosshair in the centre for aiming parts.
+- Over-the-shoulder camera, so your own bean doesn't hide where you're aiming parts.
 
 ## Controls
 
