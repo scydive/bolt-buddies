@@ -22,6 +22,8 @@ const MOUSE_SENSITIVITY := 0.0025
 const MIN_PITCH := -1.2
 const MAX_PITCH := 0.5
 const FALL_RESPAWN_HEIGHT := -25.0
+## Physics layer 1: ground, props and vehicles (see Project Settings > Layer Names).
+const WORLD_LAYER := 1
 ## How quickly other players' characters catch up to new network data.
 const REMOTE_SMOOTHING := 18.0
 
@@ -181,15 +183,17 @@ func _process(delta: float) -> void:
 func _update_ride_body() -> void:
 	if not is_on_floor():
 		return # Keep the old one mid-jump, so jumping on a vehicle stays smooth.
-	_ride_body = null
-	for i in get_slide_collision_count():
-		var collision := get_slide_collision(i)
-		if collision.get_normal().angle_to(up_direction) > floor_max_angle:
-			continue
-		var collider := collision.get_collider()
-		if collider is Node3D and collider.is_in_group("rideable"):
-			_ride_body = collider
-			return
+	# Look straight down to see what we're standing on. (Godot's slide collisions
+	# can skip the floor on ticks where we're walking, so we don't rely on them.)
+	var query := PhysicsRayQueryParameters3D.create(
+			global_position + Vector3.UP * 0.5,
+			global_position + Vector3.DOWN * 0.5,
+			WORLD_LAYER, [get_rid()])
+	var hit := get_world_3d().direct_space_state.intersect_ray(query)
+	if hit.is_empty():
+		return # Standing on an edge with nothing right below: keep what we had.
+	var collider: Object = hit.collider
+	_ride_body = collider if collider is Node3D and collider.is_in_group("rideable") else null
 
 
 func _write_sync_state() -> void:
