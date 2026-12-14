@@ -29,6 +29,13 @@ Your Godot .NET build opens this project fine; GDScript works in both builds.
 - You can build while the vehicle is moving.
 - Hard crashes knock off the parts on the side that hit, and they fly off as debris.
 
+**Week 2c: bean body and ragdoll (done)**
+- Players are goofy beans with googly eyes, arms and legs, all animated in code: walking, flailing in the air,
+  holding the wheel, carrying parts overhead, and squashing on landing.
+- When a player gets launched, the bean goes limp and flops about (a visual ragdoll). It gets back up after landing.
+  Each screen simulates its own ragdoll, so it adds no network traffic.
+- Over-the-shoulder camera and a crosshair in the centre for aiming parts.
+
 ## Controls
 
 | Key | Action |
@@ -76,6 +83,7 @@ scripts/player.gd        Walking, driving, riding, camera, network sync   <- rea
 scripts/vehicle.gd       Vehicle simulation (host), snapshot playback (clients), building and crashes
 scripts/parts.gd         The parts catalog: grid, masses and colours, and how each part is built
 scripts/part_bin.gd      Part bins
+scripts/bean_body.gd     The bean character: shapes, procedural animation, visual ragdoll
 scripts/menu.gd          Menu UI
 shaders/grid_ground.gdshader  Checkerboard ground
 ```
@@ -110,7 +118,4 @@ shaders/grid_ground.gdshader  Checkerboard ground
 
 ## Next up
 
-- **2c: bean body and ragdoll.** A goofy humanoid made of simple shapes, with arms and legs animated in code. When a
-  player is launched, the body goes limp and flops around the capsule (a visual ragdoll: each screen simulates its own,
-  so no extra network traffic).
 - **Week 3: challenge areas.**

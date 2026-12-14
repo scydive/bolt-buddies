@@ -15,6 +15,7 @@ const PLAYER_SCENE := preload("res://scenes/player.tscn")
 @onready var players: Node3D = $Players
 @onready var menu: Control = $UI/Menu
 @onready var hud_label: Label = $UI/HUD
+@onready var crosshair: Label = $UI/Crosshair
 
 
 func _ready() -> void:
@@ -29,6 +30,7 @@ func _ready() -> void:
 	menu.set_status(Network.last_message)
 	Network.last_message = ""
 	hud_label.hide()
+	crosshair.hide()
 	_handle_command_line()
 
 
@@ -70,6 +72,7 @@ func _on_connection_lost(reason: String) -> void:
 func _enter_game() -> void:
 	menu.hide()
 	hud_label.show()
+	crosshair.show()
 
 
 # --- Host only --------------------------------------------------------------

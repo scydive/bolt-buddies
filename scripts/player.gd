@@ -29,6 +29,9 @@ const MOUSE_SENSITIVITY := 0.0025
 const MIN_PITCH := -1.2
 const MAX_PITCH := 0.5
 const CAMERA_HEIGHT := 1.5
+## The camera looks over the right shoulder, so the middle of the screen (where
+## the crosshair aims) isn't hidden behind our own body. Centred when driving.
+const CAMERA_SHOULDER := 0.8
 const WALK_CAMERA_DISTANCE := 5.0
 const DRIVE_CAMERA_DISTANCE := 9.0
 const FALL_RESPAWN_HEIGHT := -25.0
@@ -47,8 +50,9 @@ const KNOCKBACK_LIFT := 3.0
 ## Launch speed compared to the vehicle's speed, and extra sideways speed (m/s).
 const KNOCKBACK_SPEED_FACTOR := 1.3
 const KNOCKBACK_SIDEWAYS := 3.0
-## After a launch, how long you can't steer (seconds).
-const KNOCKBACK_STUN := 0.6
+## After landing from a launch, how long you lie there (ragdolling) before
+## getting back up (seconds).
+const GETUP_DELAY := 0.8
 ## How far from you (m) you can place or take parts.
 const BUILD_REACH := 6.0
 const GHOST_OK_COLOR := Color(0.3, 1.0, 0.4, 0.45)
@@ -64,6 +68,8 @@ var sync_frame := ""
 var sync_position := Vector3.ZERO
 ## Facing, relative to the ridden object's facing.
 var sync_yaw := 0.0
+## For animation. Bit 1: on the floor. Bit 2: knocked down (ragdoll).
+var sync_flags := 1
 var display_name := "":
 	set(value):
 		display_name = value
@@ -81,6 +87,7 @@ var gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity")
 # Owner-side state
 var _camera_yaw := 0.0
 var _camera_pitch := -0.35
+var _camera_shoulder := CAMERA_SHOULDER
 var _driving: Vehicle = null
 ## The vehicle we're standing on (or jumping above), or null.
 var _riding: Vehicle = null
@@ -88,8 +95,10 @@ var _riding: Vehicle = null
 var _ride_frame := Transform3D.IDENTITY
 ## How fast the vehicle carried us last tick (world space). Kept when we leave.
 var _ride_velocity := Vector3.ZERO
-## Seconds left of being stunned after getting hit by a vehicle.
-var _stun_left := 0.0
+## Knocked down by a vehicle: ragdolling, and no control until we've landed
+## and got back up.
+var _knocked_down := false
+var _getup_left := 0.0
 
 # Building (owner only)
 var _held_rotation := 0
@@ -106,10 +115,12 @@ var _has_received_state := false
 var _shown_frame := ""
 var _shown_local := Vector3.ZERO
 var _shown_yaw := 0.0
+## How fast other players look like they're walking and moving (for animation).
+var _remote_speed := 0.0
+var _remote_velocity := Vector3.ZERO
 
 @onready var collision_shape: CollisionShape3D = $CollisionShape3D
-@onready var model: Node3D = $Model
-@onready var body_mesh: MeshInstance3D = $Model/Body
+@onready var model: BeanBody = $Model
 @onready var name_label: Label3D = $NameLabel
 @onready var held_part_holder: Node3D = $HeldPart
 @onready var camera_pivot: Node3D = $CameraPivot
@@ -162,9 +173,7 @@ func _setup_remote_player() -> void:
 func _apply_player_color() -> void:
 	# A stable colour per player, picked from the peer id.
 	var hue := fmod(absf(name.to_int()) * 0.618034, 1.0)
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color.from_hsv(hue, 0.65, 0.95)
-	body_mesh.material_override = mat
+	model.color = Color.from_hsv(hue, 0.65, 0.95)
 
 
 func _respawn() -> void:
@@ -181,6 +190,7 @@ func _teleport(target: Vector3) -> void:
 	global_position = target
 	velocity = Vector3.ZERO
 	_riding = null
+	_knocked_down = false
 	reset_physics_interpolation()
 
 
@@ -220,22 +230,25 @@ func _walk(delta: float) -> void:
 	if _riding:
 		_carry_with_vehicle(delta)
 	_push_out_of_vehicles()
-	_stun_left = maxf(_stun_left - delta, 0.0)
+	if _knocked_down and is_on_floor():
+		_getup_left -= delta
+		if _getup_left <= 0.0:
+			_knocked_down = false
 
 	if not is_on_floor():
 		velocity.y -= gravity * delta
 
-	if Input.is_action_just_pressed("jump") and is_on_floor():
+	if Input.is_action_just_pressed("jump") and is_on_floor() and not _knocked_down:
 		velocity.y = JUMP_VELOCITY
 
 	# Movement is relative to where the camera looks.
 	var input := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
-	if _stun_left > 0.0:
+	if _knocked_down:
 		input = Vector2.ZERO
 	var direction := Basis(Vector3.UP, _camera_yaw) * Vector3(input.x, 0.0, input.y)
 	var target := direction * WALK_SPEED
 	var accel := GROUND_ACCEL if is_on_floor() else AIR_ACCEL
-	if _stun_left > 0.0 and not is_on_floor():
+	if _knocked_down and not is_on_floor():
 		accel = 0.0 # Flying through the air after a hit: no air control.
 	var horizontal := Vector2(velocity.x, velocity.z).move_toward(
 			Vector2(target.x, target.z), accel * delta)
@@ -487,7 +500,8 @@ func _push_out_of_vehicles() -> void:
 			velocity = vehicle.frame_velocity * KNOCKBACK_SPEED_FACTOR \
 					+ sideways.normalized() * KNOCKBACK_SIDEWAYS \
 					+ Vector3.UP * (KNOCKBACK_LIFT + hit_speed * 0.3)
-			_stun_left = KNOCKBACK_STUN
+			_knocked_down = true
+			_getup_left = GETUP_DELAY
 		else:
 			# A gentle nudge: don't keep walking into it, and move along with it.
 			var into := velocity.dot(-push_dir)
@@ -561,6 +575,7 @@ func _vehicle_of(collider: Object) -> Vehicle:
 
 
 func _write_sync_state() -> void:
+	sync_flags = (1 if is_on_floor() or _driving else 0) | (2 if _knocked_down else 0)
 	if is_instance_valid(_riding) and _riding.is_inside_tree():
 		# frame_transform is where the vehicle is THIS tick. (A physics body's
 		# global_transform still says where it was at the end of the last tick.)
@@ -589,14 +604,43 @@ func _process(delta: float) -> void:
 		_update_ghost()
 	else:
 		_update_remote(delta)
+	_animate(delta)
+
+
+## Pose the bean body. Works the same for us and for other players: it only
+## uses the replicated flags, and how fast the player is moving.
+func _animate(delta: float) -> void:
+	var speed: float
+	var world_velocity: Vector3
+	if is_multiplayer_authority():
+		speed = Vector2(velocity.x, velocity.z).length() # Relative to what we ride.
+		world_velocity = velocity + (_ride_velocity if _riding else Vector3.ZERO)
+	else:
+		speed = _remote_speed
+		world_velocity = _remote_velocity
+	var knocked := sync_flags & 2 != 0
+	model.set_ragdoll(knocked, world_velocity)
+	model.update_pose(delta, speed, sync_flags & 1 != 0, _is_driver(), held_part >= 0)
+	held_part_holder.visible = not knocked
+
+
+func _is_driver() -> bool:
+	var my_id := name.to_int()
+	for vehicle: Vehicle in get_tree().get_nodes_in_group("vehicles"):
+		if vehicle.driver_id == my_id:
+			return true
+	return false
 
 
 func _update_camera() -> void:
 	# The camera rig is top-level with physics interpolation off: we place it
 	# every rendered frame at the character's smoothed (interpolated) position,
 	# so mouse look stays instant and movement looks smooth at any refresh rate.
+	var target_shoulder := 0.0 if _driving else CAMERA_SHOULDER
+	_camera_shoulder = lerpf(_camera_shoulder, target_shoulder, 1.0 - exp(-6.0 * get_process_delta_time()))
+	var yaw_basis := Basis(Vector3.UP, _camera_yaw)
 	camera_pivot.global_position = get_global_transform_interpolated().origin \
-			+ Vector3.UP * CAMERA_HEIGHT
+			+ Vector3.UP * CAMERA_HEIGHT + yaw_basis * Vector3(_camera_shoulder, 0.0, 0.0)
 	camera_pivot.global_rotation = Vector3(0.0, _camera_yaw, 0.0)
 	spring_arm.rotation.x = _camera_pitch
 
@@ -626,6 +670,8 @@ func _update_remote(delta: float) -> void:
 		_shown_yaw += _yaw_of(old_frame) - _yaw_of(frame)
 		_shown_frame = sync_frame
 
+	var previous_local := _shown_local
+	var previous_global := global_position
 	var t := 1.0 - exp(-REMOTE_SMOOTHING * delta)
 	_shown_local = _shown_local.lerp(sync_position, t)
 	_shown_yaw = lerp_angle(_shown_yaw, sync_yaw, t)
@@ -633,6 +679,13 @@ func _update_remote(delta: float) -> void:
 	global_position = frame * _shown_local
 	model.rotation.y = _yaw_of(frame) + _shown_yaw
 	_push_shown_out_of_vehicles()
+
+	# Estimate how fast they're walking (relative to what they ride) and moving.
+	if delta > 0.0:
+		var step := _shown_local - previous_local
+		var smooth := 1.0 - exp(-10.0 * delta)
+		_remote_speed = lerpf(_remote_speed, Vector2(step.x, step.z).length() / delta, smooth)
+		_remote_velocity = _remote_velocity.lerp((global_position - previous_global) / delta, smooth)
 
 
 ## Where a ridden object is drawn this frame (smoothed between physics ticks).
