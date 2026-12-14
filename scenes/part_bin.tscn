@@ -1,0 +1,33 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/part_bin.gd" id="1_bin"]
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_pedestal"]
+size = Vector3(1.2, 0.8, 1.2)
+
+[sub_resource type="BoxMesh" id="BoxMesh_pedestal"]
+size = Vector3(1.2, 0.8, 1.2)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_pedestal"]
+albedo_color = Color(0.3, 0.3, 0.34, 1)
+
+[node name="PartBin" type="StaticBody3D"]
+script = ExtResource("1_bin")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="."]
+position = Vector3(0, 0.4, 0)
+shape = SubResource("BoxShape3D_pedestal")
+
+[node name="Mesh" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0.4, 0)
+mesh = SubResource("BoxMesh_pedestal")
+surface_material_override/0 = SubResource("StandardMaterial3D_pedestal")
+
+[node name="Prompt" type="Label3D" parent="."]
+position = Vector3(0, 2.4, 0)
+billboard = 1
+no_depth_test = true
+modulate = Color(1, 0.95, 0.6, 1)
+text = "[E] Part"
+font_size = 40
+outline_size = 10

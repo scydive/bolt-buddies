@@ -17,6 +17,17 @@ Your Godot .NET build opens this project fine; GDScript works in both builds.
 - **R** flips the vehicle back onto its wheels.
 - A jump ramp straight ahead of the vehicle.
 - Physics interpolation is on, so movement looks smooth on high-refresh monitors.
+- Vehicles push players out of the way, and launch them on hard hits.
+
+**Week 2b: co-op building (done)**
+- Four part bins next to the vehicle: **Block**, **Wheel**, **Ramp** and **Booster**. Press **E** at a bin to carry a part.
+- Aim at the vehicle and a ghost preview snaps to the 1 m grid: green fits, red doesn't. **Left-click** places
+  the part and **Q** rotates it.
+- **Right-click** takes a part back off the vehicle, or puts away the part you're holding.
+- Parts must touch the bed or another part. The driver's spot and the dashboard stay free.
+- Wheels add grip and drive, and steer when they're on the front half. Boosters fire while the driver holds **Shift**.
+- You can build while the vehicle is moving.
+- Hard crashes knock off the parts on the side that hit, and they fly off as debris.
 
 ## Controls
 
@@ -26,6 +37,10 @@ Your Godot .NET build opens this project fine; GDScript works in both builds.
 | Space | Jump, or handbrake when driving |
 | E | Take the driver seat (stand near it) or get out |
 | R | Flip the vehicle back onto its wheels |
+| Left mouse | Place the part you're holding |
+| Right mouse | Take a part off the vehicle, or put away the part you're holding |
+| Q | Rotate the part you're holding |
+| Shift | Fire the boosters (when driving) |
 | Mouse | Look |
 | Esc | Free the mouse. Click to capture it again |
 
@@ -55,9 +70,12 @@ autoload/network.gd      Host/join, player join/leave events, shared clock (auto
 scenes/main.tscn         Test world, menu, player spawning
 scenes/player.tscn       Player character + MultiplayerSynchronizer
 scenes/vehicle.tscn      The vehicle: body, wheels, driver seat
+scenes/part_bin.tscn     A bin you grab parts from (set its part_type in the Inspector)
 scripts/main.gd          Menu wiring, the host spawns/removes players
 scripts/player.gd        Walking, driving, riding, camera, network sync   <- read this one first
-scripts/vehicle.gd       Vehicle simulation (host) and snapshot playback (clients)
+scripts/vehicle.gd       Vehicle simulation (host), snapshot playback (clients), building and crashes
+scripts/parts.gd         The parts catalog: grid, masses and colours, and how each part is built
+scripts/part_bin.gd      Part bins
 scripts/menu.gd          Menu UI
 shaders/grid_ground.gdshader  Checkerboard ground
 ```
@@ -76,6 +94,11 @@ shaders/grid_ground.gdshader  Checkerboard ground
    first move exactly as far as the vehicle moved, then walk relative to it. They also send their position relative
    to the vehicle, so riders stay glued to it on every screen.
 
+5. **Building.** Parts live on a grid in the vehicle's own space. A player asks the host to place or take a part, and
+   the host checks the cell is free and touching the vehicle, then tells everyone. Each part's collision shapes are
+   added to the vehicle body, so the vehicle stays one physics body. Players who join late get the full list. Crash
+   debris is only for show: every machine makes its own, so it costs no network traffic.
+
 ### Physics layers
 
 | Layer | Name | What's on it |
@@ -85,9 +108,9 @@ shaders/grid_ground.gdshader  Checkerboard ground
 | 3 | walkable | Each vehicle's invisible "Walkable" body that players stand on |
 | 4 | vehicles | Vehicle physics bodies (they only collide with the world) |
 
-## Next up (week 2b)
+## Next up
 
-- A garage area with loose parts: frame block, wheel, engine, ramp, booster.
-- Players carry parts and snap them onto the vehicle's grid. The host checks each placement and adds the part to the
-  vehicle, so the whole vehicle stays one physics body.
-- Hard hits knock parts off as loose debris.
+- **2c: bean body and ragdoll.** A goofy humanoid made of simple shapes, with arms and legs animated in code. When a
+  player is launched, the body goes limp and flops around the capsule (a visual ragdoll: each screen simulates its own,
+  so no extra network traffic).
+- **Week 3: challenge areas.**

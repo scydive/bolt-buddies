@@ -14,6 +14,12 @@ extends VehicleBody3D
 ## frame_transform every tick. That way riders can't shove the car around, and
 ## riding works the same on every machine (see player.gd: "Riding vehicles").
 ##
+## Building: parts snap onto a grid in the vehicle's own space (see parts.gd).
+## Players ask the host to place or take a part; the host checks it and tells
+## everyone (_rpc_add_part / _rpc_remove_part). Each part's collision shapes
+## become shapes of this body, so the whole vehicle stays one physics body.
+## Hard crashes knock parts off the side that hit; they fly off as debris.
+##
 ## Forward is +Z (Godot's VehicleBody3D convention).
 
 const MAX_ENGINE_FORCE := 1100.0
@@ -40,6 +46,24 @@ const FALL_RESET_HEIGHT := -20.0
 const WALKABLE_LAYER := 4
 ## How close a player must be to the driver seat to take it.
 const SEAT_REACH := 2.5
+## Mass of the vehicle with no parts on it (kg).
+const BASE_MASS := 400.0
+## Cells kept free for building: where the driver stands, and the dashboard.
+const RESERVED_CELLS: Array[Vector3i] = [
+	Vector3i(0, 0, 1), Vector3i(0, 1, 1),
+	Vector3i(-1, 0, 2), Vector3i(0, 0, 2), Vector3i(1, 0, 2), Vector3i(0, 1, 2),
+]
+## How far out from the bed you can build (in cells).
+const BUILD_MIN := Vector3i(-4, -2, -6)
+const BUILD_MAX := Vector3i(4, 4, 6)
+const NEIGHBOURS: Array[Vector3i] = [
+	Vector3i.LEFT, Vector3i.RIGHT, Vector3i.UP, Vector3i.DOWN, Vector3i.FORWARD, Vector3i.BACK,
+]
+## A speed change bigger than this in a single tick (m/s) is a crash that
+## knocks parts off. Landing a normal jump stays below it.
+const CRASH_SPEED_CHANGE := 8.0
+const CRASH_COOLDOWN := 0.5
+const DEBRIS_LIFETIME := 6.0
 
 ## Peer id of the driver, or 0 when the seat is free. Decided by the host.
 var driver_id := 0
@@ -52,14 +76,22 @@ var walkable: AnimatableBody3D
 var part_boxes: Array[AABB] = []
 ## How fast the vehicle moved this tick (world space). Same on every machine.
 var frame_velocity := Vector3.ZERO
+## The parts built onto the vehicle.
+## cell (Vector3i) -> {type, rot, visual, shapes, wheel, flame}
+var parts := {}
+## Are the boosters firing? (Host: from the driver. Clients: from snapshots.)
+var boosting := false
 
 var _throttle := 0.0
 var _steer := 0.0
 var _handbrake := false
+var _boost := false
 var _input_age := 0.0
 var _snapshots: Array[Dictionary] = []
 var _start_transform: Transform3D
 var _simulating := true
+var _last_velocity := Vector3.ZERO
+var _crash_cooldown := 0.0
 
 @onready var driver_seat: Marker3D = $DriverSeat
 @onready var exit_point: Marker3D = $ExitPoint
@@ -73,7 +105,9 @@ func _ready() -> void:
 	_build_walkable()
 	part_boxes = _compute_part_boxes()
 	seat_prompt.visible = false
+	mass = BASE_MASS
 	Network.player_left.connect(_on_player_left)
+	Network.player_joined.connect(_on_player_joined)
 
 
 func _physics_process(delta: float) -> void:
@@ -93,6 +127,9 @@ func _physics_process(delta: float) -> void:
 		global_transform = frame_transform
 
 	walkable.global_transform = frame_transform
+	for part: Dictionary in parts.values():
+		if part.flame:
+			part.flame.visible = boosting
 	# Capped, so a teleport (reset/respawn) doesn't count as a 1000 km/h hit.
 	frame_velocity = ((frame_transform.origin - previous_frame.origin) / delta).limit_length(40.0)
 
@@ -137,11 +174,49 @@ func request_reset() -> void:
 
 
 ## The driver calls this every physics tick.
-func send_input(throttle: float, steer: float, handbrake: bool) -> void:
+func send_input(throttle: float, steer: float, handbrake: bool, boost: bool) -> void:
 	if multiplayer.is_server():
-		_apply_input(multiplayer.get_unique_id(), throttle, steer, handbrake)
+		_apply_input(multiplayer.get_unique_id(), throttle, steer, handbrake, boost)
 	else:
-		_rpc_driver_input.rpc_id(1, throttle, steer, handbrake)
+		_rpc_driver_input.rpc_id(1, throttle, steer, handbrake, boost)
+
+
+# --- Building API (called by the local player) -------------------------------
+
+## Can a part go in this cell? It must be empty, inside the build area, and
+## touching the bed or another part. (The host checks again before placing.)
+func can_place(cell: Vector3i) -> bool:
+	if parts.has(cell) or cell in RESERVED_CELLS or _is_bed_cell(cell):
+		return false
+	if cell != cell.clamp(BUILD_MIN, BUILD_MAX):
+		return false
+	for offset in NEIGHBOURS:
+		if parts.has(cell + offset) or _is_bed_cell(cell + offset):
+			return true
+	return false
+
+
+## The part type in a cell, or -1 if there's none.
+func part_type_at(cell: Vector3i) -> int:
+	return parts[cell].type if parts.has(cell) else -1
+
+
+func request_place(cell: Vector3i, type: Parts.Type, rotation_steps: int) -> void:
+	if multiplayer.is_server():
+		_try_place(cell, type, rotation_steps)
+	else:
+		_rpc_request_place.rpc_id(1, cell, type, rotation_steps)
+
+
+func request_take(cell: Vector3i) -> void:
+	if multiplayer.is_server():
+		_try_take(cell)
+	else:
+		_rpc_request_take.rpc_id(1, cell)
+
+
+static func _is_bed_cell(cell: Vector3i) -> bool:
+	return cell.y == -1 and absi(cell.x) <= 1 and absi(cell.z) <= 2
 
 
 # --- Host: simulation -------------------------------------------------------
@@ -152,6 +227,7 @@ func _simulate(delta: float) -> void:
 		_throttle = 0.0
 		_steer = 0.0
 		_handbrake = false
+		_boost = false
 
 	var forward_speed := global_basis.z.dot(linear_velocity)
 	var speed_factor := clampf(absf(forward_speed) / MAX_SPEED, 0.0, 1.0)
@@ -173,8 +249,48 @@ func _simulate(delta: float) -> void:
 	if _handbrake:
 		brake = HANDBRAKE_FORCE
 
+	boosting = _boost and _has_part(Parts.Type.BOOSTER)
+	if boosting:
+		for cell: Vector3i in parts:
+			var part: Dictionary = parts[cell]
+			if part.type != Parts.Type.BOOSTER:
+				continue
+			# Boosters push along their own +Z, from where they're mounted.
+			var push := Parts.rotation_basis(part.rot) * Vector3.BACK
+			apply_force(global_basis * push * Parts.BOOSTER_FORCE,
+					global_basis * Parts.cell_to_local(cell))
+
+	_check_for_crash(delta)
+
 	if global_position.y < FALL_RESET_HEIGHT:
 		_teleport(_start_transform)
+
+
+func _check_for_crash(delta: float) -> void:
+	_crash_cooldown = maxf(_crash_cooldown - delta, 0.0)
+	var change := linear_velocity - _last_velocity
+	var velocity_before := _last_velocity
+	_last_velocity = linear_velocity
+	if change.length() < CRASH_SPEED_CHANGE or _crash_cooldown > 0.0 or parts.is_empty():
+		return
+	_crash_cooldown = CRASH_COOLDOWN
+
+	# The side that hit is the one facing against the change in velocity.
+	var hit_side := (global_basis.inverse() * -change).normalized()
+	var cells := parts.keys()
+	cells.sort_custom(func(a: Vector3i, b: Vector3i) -> bool:
+		return Parts.cell_to_local(a).dot(hit_side) > Parts.cell_to_local(b).dot(hit_side))
+	var count := clampi(int((change.length() - CRASH_SPEED_CHANGE) / 4.0) + 1, 1, 3)
+	for i in mini(count, cells.size()):
+		var toss := Vector3(randf_range(-3, 3), randf_range(3, 6), randf_range(-3, 3))
+		_rpc_break_part.rpc(cells[i], velocity_before + toss)
+
+
+func _has_part(type: Parts.Type) -> bool:
+	for part: Dictionary in parts.values():
+		if part.type == type:
+			return true
+	return false
 
 
 func _predict_transform(delta: float) -> Transform3D:
@@ -185,12 +301,13 @@ func _predict_transform(delta: float) -> Transform3D:
 	return Transform3D(basis_.orthonormalized(), global_position + linear_velocity * delta)
 
 
-func _apply_input(sender: int, throttle: float, steer: float, handbrake: bool) -> void:
+func _apply_input(sender: int, throttle: float, steer: float, handbrake: bool, boost: bool) -> void:
 	if sender != driver_id:
 		return
 	_throttle = clampf(throttle, -1.0, 1.0)
 	_steer = clampf(steer, -1.0, 1.0)
 	_handbrake = handbrake
+	_boost = boost
 	_input_age = 0.0
 
 
@@ -215,11 +332,31 @@ func _teleport(target: Transform3D) -> void:
 	global_transform = target
 	linear_velocity = Vector3.ZERO
 	angular_velocity = Vector3.ZERO
+	_last_velocity = Vector3.ZERO
+	_crash_cooldown = CRASH_COOLDOWN # A teleport isn't a crash.
 	reset_physics_interpolation()
 
 
 func _on_player_left(peer_id: int) -> void:
 	_try_exit(peer_id)
+
+
+## Host: someone joined, send them everything that's built so far.
+func _on_player_joined(peer_id: int) -> void:
+	var list := []
+	for cell: Vector3i in parts:
+		list.append([cell, parts[cell].type, parts[cell].rot])
+	_rpc_all_parts.rpc_id(peer_id, list)
+
+
+func _try_place(cell: Vector3i, type: int, rotation_steps: int) -> void:
+	if can_place(cell) and Parts.NAMES.has(type):
+		_rpc_add_part.rpc(cell, type, posmod(rotation_steps, 4))
+
+
+func _try_take(cell: Vector3i) -> void:
+	if parts.has(cell):
+		_rpc_remove_part.rpc(cell)
 
 
 func _set_simulating(on: bool) -> void:
@@ -237,16 +374,86 @@ func _broadcast_state() -> void:
 		return
 	_rpc_state.rpc(Network.get_time(), frame_transform.origin,
 			frame_transform.basis.get_rotation_quaternion(),
-			linear_velocity, steering, driver_id)
+			linear_velocity, steering, driver_id, boosting)
 
 
 @rpc("authority", "call_remote", "unreliable_ordered")
 func _rpc_state(time: float, pos: Vector3, rot: Quaternion, vel: Vector3,
-		steer: float, driver: int) -> void:
+		steer: float, driver: int, boost: bool) -> void:
 	_snapshots.append({t = time, pos = pos, rot = rot, vel = vel, steer = steer})
 	if _snapshots.size() > 60:
 		_snapshots.pop_front()
 	driver_id = driver
+	boosting = boost
+
+
+# --- Network: building (host -> everyone, including the host itself) ---------
+
+@rpc("authority", "call_local", "reliable")
+func _rpc_add_part(cell: Vector3i, type: int, rotation_steps: int) -> void:
+	if parts.has(cell):
+		_remove_part_nodes(cell)
+	var built := Parts.build(type, cell, rotation_steps)
+	add_child(built.visual)
+	for shape: CollisionShape3D in built.shapes:
+		add_child(shape)
+	if built.wheel:
+		add_child(built.wheel)
+	parts[cell] = {type = type, rot = rotation_steps, visual = built.visual,
+			shapes = built.shapes, wheel = built.wheel, flame = built.flame}
+	_on_parts_changed()
+
+
+@rpc("authority", "call_local", "reliable")
+func _rpc_remove_part(cell: Vector3i) -> void:
+	if parts.has(cell):
+		_remove_part_nodes(cell)
+		_on_parts_changed()
+
+
+## A part breaks off in a crash: remove it and throw a loose copy (just for show).
+@rpc("authority", "call_local", "reliable")
+func _rpc_break_part(cell: Vector3i, velocity: Vector3) -> void:
+	if not parts.has(cell):
+		return
+	var part: Dictionary = parts[cell]
+	var where := frame_transform * Transform3D(Parts.rotation_basis(part.rot), Parts.cell_to_local(cell))
+	var debris := Parts.build_debris(part.type, where, velocity)
+	get_tree().current_scene.add_child(debris)
+	get_tree().create_timer(DEBRIS_LIFETIME).timeout.connect(debris.queue_free)
+	_remove_part_nodes(cell)
+	_on_parts_changed()
+
+
+## Host -> a player who just joined: the whole vehicle as it is now.
+@rpc("authority", "call_remote", "reliable")
+func _rpc_all_parts(list: Array) -> void:
+	for cell: Vector3i in parts.keys():
+		_remove_part_nodes(cell)
+	for entry: Array in list:
+		_rpc_add_part(entry[0], entry[1], entry[2])
+	_on_parts_changed()
+
+
+func _remove_part_nodes(cell: Vector3i) -> void:
+	var part: Dictionary = parts[cell]
+	parts.erase(cell)
+	# Take them out of the tree right away, so the rebuild below doesn't see them.
+	var nodes: Array = [part.visual] + part.shapes
+	if part.wheel:
+		nodes.append(part.wheel)
+	for node: Node in nodes:
+		remove_child(node)
+		node.queue_free()
+
+
+func _on_parts_changed() -> void:
+	var total := BASE_MASS
+	for part: Dictionary in parts.values():
+		total += Parts.MASS[part.type]
+	mass = total
+	_rebuild_walkable()
+	part_boxes = _compute_part_boxes()
 
 
 ## Client: where the vehicle was INTERP_DELAY seconds ago, blended from snapshots.
@@ -304,8 +511,18 @@ func _rpc_request_reset() -> void:
 
 
 @rpc("any_peer", "call_remote", "unreliable_ordered")
-func _rpc_driver_input(throttle: float, steer: float, handbrake: bool) -> void:
-	_apply_input(multiplayer.get_remote_sender_id(), throttle, steer, handbrake)
+func _rpc_driver_input(throttle: float, steer: float, handbrake: bool, boost: bool) -> void:
+	_apply_input(multiplayer.get_remote_sender_id(), throttle, steer, handbrake, boost)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_request_place(cell: Vector3i, type: int, rotation_steps: int) -> void:
+	_try_place(cell, type, rotation_steps)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_request_take(cell: Vector3i) -> void:
+	_try_take(cell)
 
 
 # --- Setup ------------------------------------------------------------------
@@ -321,11 +538,19 @@ func _build_walkable() -> void:
 	walkable.sync_to_physics = false
 	walkable.add_to_group("rideable")
 	walkable.set_meta("ride_frame", self) # Riders are placed relative to the vehicle.
+	add_child(walkable)
+	walkable.global_transform = global_transform
+	_rebuild_walkable()
+
+
+## Copy the vehicle's current collision shapes onto Walkable.
+func _rebuild_walkable() -> void:
+	for old in walkable.get_children():
+		walkable.remove_child(old)
+		old.queue_free()
 	for child in get_children():
 		if child is CollisionShape3D:
 			walkable.add_child(child.duplicate())
-	add_child(walkable)
-	walkable.global_transform = global_transform
 
 
 func _compute_part_boxes() -> Array[AABB]:

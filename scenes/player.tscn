@@ -31,6 +31,9 @@ properties/2/replication_mode = 1
 properties/3/path = NodePath(".:display_name")
 properties/3/spawn = false
 properties/3/replication_mode = 2
+properties/4/path = NodePath(".:held_part")
+properties/4/spawn = false
+properties/4/replication_mode = 2
 
 [node name="Player" type="CharacterBody3D"]
 collision_layer = 2
@@ -59,6 +62,9 @@ billboard = 1
 text = "Player"
 font_size = 40
 outline_size = 10
+
+[node name="HeldPart" type="Node3D" parent="."]
+transform = Transform3D(0.6, 0, 0, 0, 0.6, 0, 0, 0, 0.6, 0, 2.9, 0)
 
 [node name="CameraPivot" type="Node3D" parent="."]
 physics_interpolation_mode = 2

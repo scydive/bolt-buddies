@@ -16,6 +16,9 @@ extends CharacterBody3D
 ## Driving: the vehicle's host decides who sits in the driver seat
 ## (vehicle.driver_id). A player who sees their own id there is driving. They
 ## stand at the seat and send their WASD input to the vehicle.
+##
+## Building: grab a part from a part bin (E), aim at the vehicle and click to
+## place it. held_part is replicated, so everyone sees what you're carrying.
 
 const WALK_SPEED := 6.0
 const JUMP_VELOCITY := 6.5
@@ -46,6 +49,10 @@ const KNOCKBACK_SPEED_FACTOR := 1.3
 const KNOCKBACK_SIDEWAYS := 3.0
 ## After a launch, how long you can't steer (seconds).
 const KNOCKBACK_STUN := 0.6
+## How far from you (m) you can place or take parts.
+const BUILD_REACH := 6.0
+const GHOST_OK_COLOR := Color(0.3, 1.0, 0.4, 0.45)
+const GHOST_BAD_COLOR := Color(1.0, 0.25, 0.2, 0.45)
 ## How quickly other players' characters catch up to new network data.
 const REMOTE_SMOOTHING := 18.0
 
@@ -62,6 +69,12 @@ var display_name := "":
 		display_name = value
 		if is_node_ready():
 			name_label.text = value
+## The part type we're carrying (a Parts.Type), or -1 for empty hands.
+var held_part := -1:
+	set(value):
+		held_part = value
+		if is_node_ready():
+			_update_held_visuals()
 
 var gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity")
 
@@ -78,6 +91,16 @@ var _ride_velocity := Vector3.ZERO
 ## Seconds left of being stunned after getting hit by a vehicle.
 var _stun_left := 0.0
 
+# Building (owner only)
+var _held_rotation := 0
+var _aim_vehicle: Vehicle = null
+var _aim_place_cell := Vector3i.ZERO
+var _aim_take_cell := Vector3i.ZERO
+var _ghost: Node3D = null
+var _ghost_material: StandardMaterial3D
+## The click that captured the mouse shouldn't also place a part.
+var _ignore_next_click := false
+
 # Remote-side state (what we're currently showing)
 var _has_received_state := false
 var _shown_frame := ""
@@ -88,6 +111,7 @@ var _shown_yaw := 0.0
 @onready var model: Node3D = $Model
 @onready var body_mesh: MeshInstance3D = $Model/Body
 @onready var name_label: Label3D = $NameLabel
+@onready var held_part_holder: Node3D = $HeldPart
 @onready var camera_pivot: Node3D = $CameraPivot
 @onready var spring_arm: SpringArm3D = $CameraPivot/SpringArm3D
 @onready var camera: Camera3D = $CameraPivot/SpringArm3D/Camera3D
@@ -169,6 +193,8 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("ui_cancel"):
 		_capture_mouse(false)
 	elif event is InputEventMouseButton and event.pressed:
+		if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+			_ignore_next_click = true
 		_capture_mouse(true)
 	elif event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		_camera_yaw -= event.relative.x * MOUSE_SENSITIVITY
@@ -180,6 +206,7 @@ func _physics_process(delta: float) -> void:
 	# Only runs for the owner (disabled for remote players in _ready).
 	_update_driving_state()
 	_handle_vehicle_keys()
+	_handle_building()
 
 	if _driving:
 		_drive(delta)
@@ -240,7 +267,8 @@ func _drive(delta: float) -> void:
 
 	var throttle := Input.get_axis("move_back", "move_forward")
 	var steer := Input.get_axis("move_left", "move_right")
-	_driving.send_input(throttle, steer, Input.is_action_pressed("jump"))
+	_driving.send_input(throttle, steer, Input.is_action_pressed("jump"),
+			Input.is_action_pressed("boost"))
 
 
 ## Are we in a driver seat? The host decides; we just follow what it says.
@@ -273,12 +301,18 @@ func _handle_vehicle_keys() -> void:
 	var nearby := _nearest_free_vehicle()
 	for vehicle: Vehicle in get_tree().get_nodes_in_group("vehicles"):
 		vehicle.show_seat_prompt(vehicle == nearby)
+	var bin := _nearest_part_bin() if not nearby else null
+	for part_bin: PartBin in get_tree().get_nodes_in_group("part_bins"):
+		part_bin.show_prompt(part_bin == bin)
 
 	if Input.is_action_just_pressed("interact"):
 		if _driving:
 			_driving.request_exit()
 		elif nearby:
 			nearby.request_enter()
+		elif bin:
+			held_part = bin.part_type
+			_held_rotation = 0
 
 	if Input.is_action_just_pressed("reset_vehicle"):
 		var target: Vehicle = _driving if _driving else _nearest_vehicle()
@@ -292,6 +326,15 @@ func _nearest_free_vehicle() -> Vehicle:
 	for vehicle: Vehicle in get_tree().get_nodes_in_group("vehicles"):
 		if vehicle.can_reach_seat(global_position):
 			return vehicle
+	return null
+
+
+func _nearest_part_bin() -> PartBin:
+	if _driving:
+		return null
+	for part_bin: PartBin in get_tree().get_nodes_in_group("part_bins"):
+		if part_bin.can_reach(global_position):
+			return part_bin
 	return null
 
 
@@ -324,6 +367,102 @@ func _carry_with_vehicle(delta: float) -> void:
 	model.rotation.y += spin
 	velocity = velocity.rotated(Vector3.UP, spin)
 	_ride_frame = new_frame
+
+
+# --- Building ------------------------------------------------------------------
+
+func _handle_building() -> void:
+	_update_build_aim()
+	var clicked := Input.is_action_just_pressed("place_part") and _mouse_ready()
+	var right_clicked := Input.is_action_just_pressed("secondary") and _mouse_ready()
+	if _ignore_next_click:
+		clicked = false
+		right_clicked = false
+		if not Input.is_action_pressed("place_part") and not Input.is_action_pressed("secondary"):
+			_ignore_next_click = false
+
+	if held_part >= 0 and Input.is_action_just_pressed("rotate_part"):
+		_held_rotation = (_held_rotation + 1) % 4
+
+	if clicked and held_part >= 0 and _aim_vehicle and _aim_vehicle.can_place(_aim_place_cell):
+		_aim_vehicle.request_place(_aim_place_cell, held_part, _held_rotation)
+		held_part = -1
+	elif right_clicked:
+		if held_part >= 0:
+			held_part = -1 # Put it away.
+		elif _aim_vehicle and _aim_vehicle.part_type_at(_aim_take_cell) >= 0:
+			# Take it off the vehicle into our hands.
+			_held_rotation = _aim_vehicle.parts[_aim_take_cell].rot
+			held_part = _aim_vehicle.part_type_at(_aim_take_cell)
+			_aim_vehicle.request_take(_aim_take_cell)
+
+
+## Which vehicle cell are we looking at? Aims from the camera through the middle
+## of the screen. The cell in front of the surface we hit is where a new part
+## would go; the cell behind it is the part we'd take.
+func _update_build_aim() -> void:
+	_aim_vehicle = null
+	if _driving:
+		return
+	var from := camera.global_position
+	var to := from - camera.global_basis.z * (spring_arm.spring_length + BUILD_REACH)
+	var query := PhysicsRayQueryParameters3D.create(from, to, WALKABLE_MASK, [get_rid()])
+	var hit := get_world_3d().direct_space_state.intersect_ray(query)
+	if hit.is_empty() or hit.position.distance_to(global_position) > BUILD_REACH:
+		return
+	var vehicle := _vehicle_of(hit.collider)
+	if not vehicle:
+		return
+	var to_local := vehicle.frame_transform.affine_inverse()
+	var local_point: Vector3 = to_local * hit.position
+	var local_normal: Vector3 = (to_local.basis * hit.normal).normalized()
+	_aim_vehicle = vehicle
+	_aim_place_cell = Parts.local_to_cell(local_point + local_normal * Parts.CELL_SIZE * 0.5)
+	_aim_take_cell = Parts.local_to_cell(local_point - local_normal * Parts.CELL_SIZE * 0.5)
+
+
+## Real windows need the mouse captured before clicks count. (Headless test
+## runs have no mouse at all.)
+func _mouse_ready() -> bool:
+	return Input.mouse_mode == Input.MOUSE_MODE_CAPTURED or DisplayServer.get_name() == "headless"
+
+
+func _update_held_visuals() -> void:
+	for child in held_part_holder.get_children():
+		child.queue_free()
+	if _ghost:
+		_ghost.queue_free()
+		_ghost = null
+	if held_part < 0:
+		return
+	held_part_holder.add_child(Parts.build_preview(held_part))
+
+	# The see-through preview of where the part will go (only we see it).
+	if is_multiplayer_authority():
+		_ghost = Parts.build_preview(held_part)
+		_ghost.top_level = true
+		_ghost.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+		_ghost.visible = false
+		if not _ghost_material:
+			_ghost_material = StandardMaterial3D.new()
+			_ghost_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			_ghost_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		for mesh: MeshInstance3D in _ghost.find_children("*", "MeshInstance3D", true, false):
+			mesh.material_override = _ghost_material
+		add_child(_ghost)
+
+
+func _update_ghost() -> void:
+	if not _ghost:
+		return
+	_ghost.visible = _aim_vehicle != null
+	if not _aim_vehicle:
+		return
+	var placement := Transform3D(Parts.rotation_basis(_held_rotation),
+			Parts.cell_to_local(_aim_place_cell))
+	_ghost.global_transform = _aim_vehicle.get_global_transform_interpolated() * placement
+	_ghost_material.albedo_color = GHOST_OK_COLOR if _aim_vehicle.can_place(_aim_place_cell) \
+			else GHOST_BAD_COLOR
 
 
 ## Vehicles don't push players physically (so players can't push them back).
@@ -447,6 +586,7 @@ func _capture_mouse(captured: bool) -> void:
 func _process(delta: float) -> void:
 	if is_multiplayer_authority():
 		_update_camera()
+		_update_ghost()
 	else:
 		_update_remote(delta)
 

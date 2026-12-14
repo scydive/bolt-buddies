@@ -4,6 +4,7 @@
 [ext_resource type="Shader" path="res://shaders/grid_ground.gdshader" id="2_ground"]
 [ext_resource type="PackedScene" path="res://scenes/vehicle.tscn" id="3_vehicle"]
 [ext_resource type="Script" path="res://scripts/menu.gd" id="4_menu"]
+[ext_resource type="PackedScene" path="res://scenes/part_bin.tscn" id="5_bin"]
 
 [sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_sky"]
 sky_top_color = Color(0.36, 0.55, 0.86, 1)
@@ -116,6 +117,24 @@ shape = SubResource("BoxShape3D_crate")
 [node name="Mesh" type="MeshInstance3D" parent="Props/Crate2"]
 mesh = SubResource("BoxMesh_crate")
 surface_material_override/0 = SubResource("StandardMaterial3D_props")
+
+[node name="PartBins" type="Node3D" parent="."]
+
+[node name="BlockBin" parent="PartBins" instance=ExtResource("5_bin")]
+position = Vector3(-6, 0, 1.5)
+part_type = 0
+
+[node name="WheelBin" parent="PartBins" instance=ExtResource("5_bin")]
+position = Vector3(-6, 0, -1.0)
+part_type = 1
+
+[node name="RampBin" parent="PartBins" instance=ExtResource("5_bin")]
+position = Vector3(-6, 0, -3.5)
+part_type = 2
+
+[node name="BoosterBin" parent="PartBins" instance=ExtResource("5_bin")]
+position = Vector3(-6, 0, -6.0)
+part_type = 3
 
 [node name="SpawnPoints" type="Node3D" parent="."]
 
