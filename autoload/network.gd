@@ -1,0 +1,183 @@
+extends Node
+## Autoload singleton "Network".
+##
+## Handles hosting / joining, tells the game when players come and go,
+## and keeps a shared clock so every machine agrees on "what time it is".
+##
+## Network model (keep this in mind for the whole project):
+## - One player HOSTS. The host has peer id 1 and is the "server".
+## - Up to 3 others JOIN by IP address.
+## - The host decides what exists (spawns players, and later the vehicle).
+## - Each player moves their own character and tells everyone else where it is.
+
+signal connection_succeeded
+signal connection_failed(reason: String)
+signal server_disconnected
+signal player_joined(peer_id: int)
+signal player_left(peer_id: int)
+
+const DEFAULT_PORT := 7777
+const MAX_PLAYERS := 4
+
+## Name shown above this player's head. Set from the main menu.
+var player_name := "Player"
+## A message for the menu to show after a scene reload (e.g. "Host left").
+var last_message := ""
+
+# --- Shared clock -----------------------------------------------------------
+# The host's clock is the "true" time. Clients estimate the difference
+# between their clock and the host's by pinging the host a few times.
+# Anything that moves on a fixed schedule (like the test platform) uses
+# get_time(), so it is in the same place on every screen.
+const CLOCK_SAMPLES_AT_JOIN := 8
+const CLOCK_RESYNC_SECONDS := 5.0
+const CLOCK_MAX_CORRECTION_PER_SECOND := 0.05
+
+var _clock_offset := 0.0
+var _clock_target_offset := 0.0
+var _clock_has_sample := false
+var _clock_best_rtt := INF
+var _clock_samples_left := 0
+var _clock_timer: Timer
+
+
+func _ready() -> void:
+	multiplayer.peer_connected.connect(_on_peer_connected)
+	multiplayer.peer_disconnected.connect(_on_peer_disconnected)
+	multiplayer.connected_to_server.connect(_on_connected_to_server)
+	multiplayer.connection_failed.connect(_on_connection_failed)
+	multiplayer.server_disconnected.connect(_on_server_disconnected)
+
+	_clock_timer = Timer.new()
+	_clock_timer.one_shot = true
+	_clock_timer.timeout.connect(_send_clock_ping)
+	add_child(_clock_timer)
+
+
+func _process(delta: float) -> void:
+	# Nudge the clock gently towards the latest estimate instead of jumping,
+	# so moving objects never teleport.
+	_clock_offset = move_toward(_clock_offset, _clock_target_offset,
+			CLOCK_MAX_CORRECTION_PER_SECOND * delta)
+
+
+# --- Public API -------------------------------------------------------------
+
+func host_game(port: int = DEFAULT_PORT) -> Error:
+	var peer := ENetMultiplayerPeer.new()
+	var err := peer.create_server(port, MAX_PLAYERS - 1)
+	if err != OK:
+		return err
+	multiplayer.multiplayer_peer = peer
+	_reset_clock()
+	_clock_has_sample = true # The host IS the clock.
+	return OK
+
+
+func join_game(address: String, port: int = DEFAULT_PORT) -> Error:
+	var peer := ENetMultiplayerPeer.new()
+	var err := peer.create_client(address, port)
+	if err != OK:
+		return err
+	multiplayer.multiplayer_peer = peer
+	_reset_clock()
+	return OK
+
+
+func leave_game() -> void:
+	_clock_timer.stop()
+	if multiplayer.multiplayer_peer:
+		multiplayer.multiplayer_peer.close()
+	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
+
+
+func is_online() -> bool:
+	var peer := multiplayer.multiplayer_peer
+	return peer != null \
+			and not (peer is OfflineMultiplayerPeer) \
+			and peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED
+
+
+## Seconds on the shared clock. Same value on every machine (within a few ms).
+func get_time() -> float:
+	return _local_time() + _clock_offset
+
+
+# --- Connection events ------------------------------------------------------
+
+func _on_peer_connected(peer_id: int) -> void:
+	# Only the host acts on this; it is the one that spawns players.
+	if multiplayer.is_server():
+		player_joined.emit(peer_id)
+
+
+func _on_peer_disconnected(peer_id: int) -> void:
+	if multiplayer.is_server():
+		player_left.emit(peer_id)
+
+
+func _on_connected_to_server() -> void:
+	_clock_samples_left = CLOCK_SAMPLES_AT_JOIN
+	_send_clock_ping()
+	connection_succeeded.emit()
+
+
+func _on_connection_failed() -> void:
+	leave_game()
+	connection_failed.emit("Could not connect to host.")
+
+
+func _on_server_disconnected() -> void:
+	leave_game()
+	server_disconnected.emit()
+
+
+# --- Clock sync -------------------------------------------------------------
+
+func _local_time() -> float:
+	return Time.get_ticks_usec() / 1_000_000.0
+
+
+func _reset_clock() -> void:
+	_clock_offset = 0.0
+	_clock_target_offset = 0.0
+	_clock_has_sample = false
+	_clock_best_rtt = INF
+
+
+func _send_clock_ping() -> void:
+	if not is_online() or multiplayer.is_server():
+		return
+	_clock_ping.rpc_id(1, _local_time())
+	# A burst of quick samples right after joining, then an occasional check.
+	if _clock_samples_left > 0:
+		_clock_samples_left -= 1
+		_clock_timer.start(0.2)
+	else:
+		_clock_timer.start(CLOCK_RESYNC_SECONDS)
+
+
+## Client -> host: "what time is it?"
+@rpc("any_peer", "call_remote", "unreliable")
+func _clock_ping(client_time: float) -> void:
+	if not multiplayer.is_server():
+		return
+	_clock_pong.rpc_id(multiplayer.get_remote_sender_id(), client_time, get_time())
+
+
+## Host -> client: "when you asked, it was host_time".
+@rpc("authority", "call_remote", "unreliable")
+func _clock_pong(client_time: float, host_time: float) -> void:
+	var now := _local_time()
+	var rtt := now - client_time
+	# Samples with the shortest round trip are the most accurate.
+	# Accept anything close to the best we've seen (the network can change).
+	if _clock_has_sample and rtt > _clock_best_rtt * 1.5 + 0.005:
+		return
+	_clock_best_rtt = minf(_clock_best_rtt, rtt)
+	var estimated_offset := host_time + rtt * 0.5 - now
+	if not _clock_has_sample:
+		# First sample: jump straight there (nothing is moving yet for us).
+		_clock_offset = estimated_offset
+		_clock_has_sample = true
+	_clock_target_offset = estimated_offset

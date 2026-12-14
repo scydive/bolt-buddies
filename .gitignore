@@ -1,0 +1,11 @@
+# Godot 4 generated files
+.godot/
+/android/
+*.translation
+# Exports
+/build/
+/export/
+# .NET (only matters if you add C# later)
+.mono/
+data_*/
+mono_crash.*.json

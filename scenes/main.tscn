@@ -1,0 +1,290 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/main.gd" id="1_main"]
+[ext_resource type="Shader" path="res://shaders/grid_ground.gdshader" id="2_ground"]
+[ext_resource type="Script" path="res://scripts/moving_platform.gd" id="3_platform"]
+[ext_resource type="Script" path="res://scripts/menu.gd" id="4_menu"]
+
+[sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_sky"]
+sky_top_color = Color(0.36, 0.55, 0.86, 1)
+sky_horizon_color = Color(0.76, 0.83, 0.92, 1)
+ground_horizon_color = Color(0.76, 0.83, 0.92, 1)
+
+[sub_resource type="Sky" id="Sky_main"]
+sky_material = SubResource("ProceduralSkyMaterial_sky")
+
+[sub_resource type="Environment" id="Environment_main"]
+background_mode = 2
+sky = SubResource("Sky_main")
+ambient_light_source = 3
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_ground"]
+size = Vector3(120, 1, 120)
+
+[sub_resource type="BoxMesh" id="BoxMesh_ground"]
+size = Vector3(120, 1, 120)
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_ground"]
+shader = ExtResource("2_ground")
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_bed"]
+size = Vector3(4, 0.5, 6)
+
+[sub_resource type="BoxMesh" id="BoxMesh_bed"]
+size = Vector3(4, 0.5, 6)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_bed"]
+albedo_color = Color(0.95, 0.55, 0.2, 1)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_cabin"]
+size = Vector3(4, 1.5, 1.2)
+
+[sub_resource type="BoxMesh" id="BoxMesh_cabin"]
+size = Vector3(4, 1.5, 1.2)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_cabin"]
+albedo_color = Color(0.95, 0.8, 0.3, 1)
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_wheel"]
+top_radius = 0.55
+bottom_radius = 0.55
+height = 0.4
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_wheel"]
+albedo_color = Color(0.12, 0.13, 0.16, 1)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_ramp"]
+size = Vector3(4, 0.4, 8)
+
+[sub_resource type="BoxMesh" id="BoxMesh_ramp"]
+size = Vector3(4, 0.4, 8)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_crate"]
+size = Vector3(2, 2, 2)
+
+[sub_resource type="BoxMesh" id="BoxMesh_crate"]
+size = Vector3(2, 2, 2)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_props"]
+albedo_color = Color(0.62, 0.5, 0.38, 1)
+
+[node name="Main" type="Node3D"]
+script = ExtResource("1_main")
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("Environment_main")
+
+[node name="Sun" type="DirectionalLight3D" parent="."]
+position = Vector3(0, 20, 0)
+rotation_degrees = Vector3(-55, 35, 0)
+shadow_enabled = true
+
+[node name="Ground" type="StaticBody3D" parent="."]
+position = Vector3(0, -0.5, 0)
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Ground"]
+shape = SubResource("BoxShape3D_ground")
+
+[node name="Mesh" type="MeshInstance3D" parent="Ground"]
+mesh = SubResource("BoxMesh_ground")
+surface_material_override/0 = SubResource("ShaderMaterial_ground")
+
+[node name="MovingPlatform" type="AnimatableBody3D" parent="."]
+position = Vector3(0, 0.6, -8)
+script = ExtResource("3_platform")
+
+[node name="BedShape" type="CollisionShape3D" parent="MovingPlatform"]
+shape = SubResource("BoxShape3D_bed")
+
+[node name="BedMesh" type="MeshInstance3D" parent="MovingPlatform"]
+mesh = SubResource("BoxMesh_bed")
+surface_material_override/0 = SubResource("StandardMaterial3D_bed")
+
+[node name="CabinShape" type="CollisionShape3D" parent="MovingPlatform"]
+position = Vector3(0, 1, -3.6)
+shape = SubResource("BoxShape3D_cabin")
+
+[node name="CabinMesh" type="MeshInstance3D" parent="MovingPlatform"]
+position = Vector3(0, 1, -3.6)
+mesh = SubResource("BoxMesh_cabin")
+surface_material_override/0 = SubResource("StandardMaterial3D_cabin")
+
+[node name="WheelFL" type="MeshInstance3D" parent="MovingPlatform"]
+position = Vector3(-2.2, -0.1, -2.2)
+rotation_degrees = Vector3(0, 0, 90)
+mesh = SubResource("CylinderMesh_wheel")
+surface_material_override/0 = SubResource("StandardMaterial3D_wheel")
+
+[node name="WheelFR" type="MeshInstance3D" parent="MovingPlatform"]
+position = Vector3(2.2, -0.1, -2.2)
+rotation_degrees = Vector3(0, 0, 90)
+mesh = SubResource("CylinderMesh_wheel")
+surface_material_override/0 = SubResource("StandardMaterial3D_wheel")
+
+[node name="WheelBL" type="MeshInstance3D" parent="MovingPlatform"]
+position = Vector3(-2.2, -0.1, 2.2)
+rotation_degrees = Vector3(0, 0, 90)
+mesh = SubResource("CylinderMesh_wheel")
+surface_material_override/0 = SubResource("StandardMaterial3D_wheel")
+
+[node name="WheelBR" type="MeshInstance3D" parent="MovingPlatform"]
+position = Vector3(2.2, -0.1, 2.2)
+rotation_degrees = Vector3(0, 0, 90)
+mesh = SubResource("CylinderMesh_wheel")
+surface_material_override/0 = SubResource("StandardMaterial3D_wheel")
+
+[node name="Props" type="Node3D" parent="."]
+
+[node name="Ramp" type="StaticBody3D" parent="Props"]
+position = Vector3(12, 1, 12)
+rotation_degrees = Vector3(15, 0, 0)
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Props/Ramp"]
+shape = SubResource("BoxShape3D_ramp")
+
+[node name="Mesh" type="MeshInstance3D" parent="Props/Ramp"]
+mesh = SubResource("BoxMesh_ramp")
+surface_material_override/0 = SubResource("StandardMaterial3D_props")
+
+[node name="Crate1" type="StaticBody3D" parent="Props"]
+position = Vector3(-12, 1, 12)
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Props/Crate1"]
+shape = SubResource("BoxShape3D_crate")
+
+[node name="Mesh" type="MeshInstance3D" parent="Props/Crate1"]
+mesh = SubResource("BoxMesh_crate")
+surface_material_override/0 = SubResource("StandardMaterial3D_props")
+
+[node name="Crate2" type="StaticBody3D" parent="Props"]
+position = Vector3(-14, 2, 14)
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Props/Crate2"]
+shape = SubResource("BoxShape3D_crate")
+
+[node name="Mesh" type="MeshInstance3D" parent="Props/Crate2"]
+mesh = SubResource("BoxMesh_crate")
+surface_material_override/0 = SubResource("StandardMaterial3D_props")
+
+[node name="SpawnPoints" type="Node3D" parent="."]
+
+[node name="Spawn1" type="Marker3D" parent="SpawnPoints" groups=["spawn_points"]]
+position = Vector3(-3, 1, 10)
+
+[node name="Spawn2" type="Marker3D" parent="SpawnPoints" groups=["spawn_points"]]
+position = Vector3(-1, 1, 10)
+
+[node name="Spawn3" type="Marker3D" parent="SpawnPoints" groups=["spawn_points"]]
+position = Vector3(1, 1, 10)
+
+[node name="Spawn4" type="Marker3D" parent="SpawnPoints" groups=["spawn_points"]]
+position = Vector3(3, 1, 10)
+
+[node name="Players" type="Node3D" parent="."]
+
+[node name="PlayerSpawner" type="MultiplayerSpawner" parent="."]
+_spawnable_scenes = PackedStringArray("res://scenes/player.tscn")
+spawn_path = NodePath("../Players")
+
+[node name="MenuCamera" type="Camera3D" parent="."]
+position = Vector3(0, 14, 26)
+rotation_degrees = Vector3(-28, 0, 0)
+current = true
+
+[node name="UI" type="CanvasLayer" parent="."]
+
+[node name="HUD" type="Label" parent="UI"]
+offset_left = 12.0
+offset_top = 8.0
+offset_right = 1000.0
+offset_bottom = 34.0
+theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
+theme_override_constants/outline_size = 6
+text = "HUD"
+
+[node name="Menu" type="Control" parent="UI"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("4_menu")
+
+[node name="Center" type="CenterContainer" parent="UI/Menu"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="Panel" type="PanelContainer" parent="UI/Menu/Center"]
+custom_minimum_size = Vector2(360, 0)
+layout_mode = 2
+
+[node name="Margin" type="MarginContainer" parent="UI/Menu/Center/Panel"]
+layout_mode = 2
+theme_override_constants/margin_left = 20
+theme_override_constants/margin_top = 16
+theme_override_constants/margin_right = 20
+theme_override_constants/margin_bottom = 16
+
+[node name="VBox" type="VBoxContainer" parent="UI/Menu/Center/Panel/Margin"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="Title" type="Label" parent="UI/Menu/Center/Panel/Margin/VBox"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 32
+text = "Bolt Buddies"
+horizontal_alignment = 1
+
+[node name="NameLabel" type="Label" parent="UI/Menu/Center/Panel/Margin/VBox"]
+layout_mode = 2
+text = "Your name"
+
+[node name="NameEdit" type="LineEdit" parent="UI/Menu/Center/Panel/Margin/VBox"]
+unique_name_in_owner = true
+layout_mode = 2
+placeholder_text = "Player"
+max_length = 16
+
+[node name="AddressLabel" type="Label" parent="UI/Menu/Center/Panel/Margin/VBox"]
+layout_mode = 2
+text = "Host address (for joining)"
+
+[node name="AddressEdit" type="LineEdit" parent="UI/Menu/Center/Panel/Margin/VBox"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "127.0.0.1"
+
+[node name="PortLabel" type="Label" parent="UI/Menu/Center/Panel/Margin/VBox"]
+layout_mode = 2
+text = "Port"
+
+[node name="PortEdit" type="LineEdit" parent="UI/Menu/Center/Panel/Margin/VBox"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "7777"
+
+[node name="Buttons" type="HBoxContainer" parent="UI/Menu/Center/Panel/Margin/VBox"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="HostButton" type="Button" parent="UI/Menu/Center/Panel/Margin/VBox/Buttons"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Host"
+
+[node name="JoinButton" type="Button" parent="UI/Menu/Center/Panel/Margin/VBox/Buttons"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Join"
+
+[node name="StatusLabel" type="Label" parent="UI/Menu/Center/Panel/Margin/VBox"]
+unique_name_in_owner = true
+layout_mode = 2
+autowrap_mode = 3
