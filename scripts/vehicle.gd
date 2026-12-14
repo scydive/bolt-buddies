@@ -47,6 +47,11 @@ var driver_id := 0
 var frame_transform := Transform3D.IDENTITY
 ## The invisible body players stand on. In the "rideable" group.
 var walkable: AnimatableBody3D
+## One box per part (each collision shape and wheel), in the vehicle's own space.
+## Players use these to get out of the way when the vehicle drives into them.
+var part_boxes: Array[AABB] = []
+## How fast the vehicle moved this tick (world space). Same on every machine.
+var frame_velocity := Vector3.ZERO
 
 var _throttle := 0.0
 var _steer := 0.0
@@ -66,11 +71,13 @@ func _ready() -> void:
 	_start_transform = global_transform
 	frame_transform = global_transform
 	_build_walkable()
+	part_boxes = _compute_part_boxes()
 	seat_prompt.visible = false
 	Network.player_left.connect(_on_player_left)
 
 
 func _physics_process(delta: float) -> void:
+	var previous_frame := frame_transform
 	var should_simulate := multiplayer.is_server()
 	if should_simulate != _simulating:
 		_set_simulating(should_simulate)
@@ -86,6 +93,8 @@ func _physics_process(delta: float) -> void:
 		global_transform = frame_transform
 
 	walkable.global_transform = frame_transform
+	# Capped, so a teleport (reset/respawn) doesn't count as a 1000 km/h hit.
+	frame_velocity = ((frame_transform.origin - previous_frame.origin) / delta).limit_length(40.0)
 
 
 # --- Driver seat API (called by the local player) ---------------------------
@@ -317,3 +326,45 @@ func _build_walkable() -> void:
 			walkable.add_child(child.duplicate())
 	add_child(walkable)
 	walkable.global_transform = global_transform
+
+
+func _compute_part_boxes() -> Array[AABB]:
+	var boxes: Array[AABB] = []
+	for child in get_children():
+		if child is CollisionShape3D and child.shape:
+			boxes.append(child.transform * child.shape.get_debug_mesh().get_aabb())
+		elif child is VehicleWheel3D:
+			# The wheel hangs below its mount point by the suspension's rest length.
+			var center: Vector3 = child.position + Vector3.DOWN * child.wheel_rest_length
+			var r: float = child.wheel_radius
+			boxes.append(AABB(center - Vector3(0.2, r, r), Vector3(0.4, r * 2.0, r * 2.0)))
+	return boxes
+
+
+## If a player capsule standing at `feet` overlaps any part of this vehicle
+## when the vehicle is at `frame`, returns how far to move it to get out (for
+## each part, the shortest way: a side, the front or back, or up on top).
+## Otherwise returns zero.
+func push_out_of(feet: Vector3, frame: Transform3D, radius: float, height: float) -> Vector3:
+	var to_local := frame.affine_inverse()
+	var center := to_local * (feet + Vector3.UP * height * 0.5)
+	var start := center
+	# Standing exactly on top of a part is fine, so allow a hair of overlap there.
+	var half := Vector3(radius, height * 0.5 - 0.05, radius)
+	for part in part_boxes:
+		var box := AABB(part.position - half, part.size + half * 2.0)
+		if not box.has_point(center):
+			continue
+		var exits := [
+			[Vector3.LEFT, center.x - box.position.x],
+			[Vector3.RIGHT, box.end.x - center.x],
+			[Vector3.FORWARD, center.z - box.position.z],
+			[Vector3.BACK, box.end.z - center.z],
+			[Vector3.UP, box.end.y - center.y], # Never down into the ground.
+		]
+		var best: Array = exits[0]
+		for exit: Array in exits:
+			if exit[1] < best[1]:
+				best = exit
+		center += best[0] * (best[1] + 0.02)
+	return frame.basis * (center - start)

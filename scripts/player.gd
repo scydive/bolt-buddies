@@ -35,6 +35,17 @@ const STAND_MASK := 1 | 4
 const WALKABLE_MASK := 4
 ## While in the air, we keep riding a vehicle as long as it's this close below us.
 const AIR_RIDE_DISTANCE := 4.0
+## Size of the player's collision capsule (see player.tscn).
+const PLAYER_RADIUS := 0.4
+const PLAYER_HEIGHT := 1.8
+## Getting hit by a vehicle faster than this (m/s) launches you.
+const KNOCKBACK_MIN_SPEED := 3.0
+const KNOCKBACK_LIFT := 3.0
+## Launch speed compared to the vehicle's speed, and extra sideways speed (m/s).
+const KNOCKBACK_SPEED_FACTOR := 1.3
+const KNOCKBACK_SIDEWAYS := 3.0
+## After a launch, how long you can't steer (seconds).
+const KNOCKBACK_STUN := 0.6
 ## How quickly other players' characters catch up to new network data.
 const REMOTE_SMOOTHING := 18.0
 
@@ -64,6 +75,8 @@ var _riding: Vehicle = null
 var _ride_frame := Transform3D.IDENTITY
 ## How fast the vehicle carried us last tick (world space). Kept when we leave.
 var _ride_velocity := Vector3.ZERO
+## Seconds left of being stunned after getting hit by a vehicle.
+var _stun_left := 0.0
 
 # Remote-side state (what we're currently showing)
 var _has_received_state := false
@@ -179,6 +192,8 @@ func _physics_process(delta: float) -> void:
 func _walk(delta: float) -> void:
 	if _riding:
 		_carry_with_vehicle(delta)
+	_push_out_of_vehicles()
+	_stun_left = maxf(_stun_left - delta, 0.0)
 
 	if not is_on_floor():
 		velocity.y -= gravity * delta
@@ -188,9 +203,13 @@ func _walk(delta: float) -> void:
 
 	# Movement is relative to where the camera looks.
 	var input := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
+	if _stun_left > 0.0:
+		input = Vector2.ZERO
 	var direction := Basis(Vector3.UP, _camera_yaw) * Vector3(input.x, 0.0, input.y)
 	var target := direction * WALK_SPEED
 	var accel := GROUND_ACCEL if is_on_floor() else AIR_ACCEL
+	if _stun_left > 0.0 and not is_on_floor():
+		accel = 0.0 # Flying through the air after a hit: no air control.
 	var horizontal := Vector2(velocity.x, velocity.z).move_toward(
 			Vector2(target.x, target.z), accel * delta)
 	velocity.x = horizontal.x
@@ -305,6 +324,48 @@ func _carry_with_vehicle(delta: float) -> void:
 	model.rotation.y += spin
 	velocity = velocity.rotated(Vector3.UP, spin)
 	_ride_frame = new_frame
+
+
+## Vehicles don't push players physically (so players can't push them back).
+## Instead, if a vehicle we aren't riding drove into us this tick, we step out
+## of its way ourselves, and get launched if it hit us hard.
+func _push_out_of_vehicles() -> void:
+	for vehicle: Vehicle in get_tree().get_nodes_in_group("vehicles"):
+		if vehicle == _riding:
+			continue
+		var push := vehicle.push_out_of(global_position, vehicle.frame_transform,
+				PLAYER_RADIUS, PLAYER_HEIGHT)
+		if push == Vector3.ZERO:
+			continue
+		global_position += push
+		var push_dir := push.normalized()
+
+		var hit_speed := vehicle.frame_velocity.dot(push_dir)
+		if hit_speed > KNOCKBACK_MIN_SPEED:
+			# Launched! Faster than the vehicle (so it doesn't run us over again),
+			# a bit off to the side we were pushed, and up into the air.
+			var sideways := (push_dir - push_dir.project(vehicle.frame_velocity.normalized()))
+			velocity = vehicle.frame_velocity * KNOCKBACK_SPEED_FACTOR \
+					+ sideways.normalized() * KNOCKBACK_SIDEWAYS \
+					+ Vector3.UP * (KNOCKBACK_LIFT + hit_speed * 0.3)
+			_stun_left = KNOCKBACK_STUN
+		else:
+			# A gentle nudge: don't keep walking into it, and move along with it.
+			var into := velocity.dot(-push_dir)
+			if into > 0.0:
+				velocity += push_dir * into
+			velocity += push_dir * maxf(hit_speed, 0.0)
+
+
+## Other players' positions arrive a little late, so a vehicle can look like
+## it's driving through them before their own "I got hit" update arrives.
+## Draw them pushed out of the way meanwhile. (Only changes what we draw.)
+func _push_shown_out_of_vehicles() -> void:
+	for vehicle: Vehicle in get_tree().get_nodes_in_group("vehicles"):
+		if str(vehicle.get_path()) == sync_frame:
+			continue # Riding this one.
+		global_position += vehicle.push_out_of(global_position,
+				vehicle.get_global_transform_interpolated(), PLAYER_RADIUS, PLAYER_HEIGHT)
 
 
 func _start_riding(vehicle: Vehicle) -> void:
@@ -431,6 +492,7 @@ func _update_remote(delta: float) -> void:
 
 	global_position = frame * _shown_local
 	model.rotation.y = _yaw_of(frame) + _shown_yaw
+	_push_shown_out_of_vehicles()
 
 
 ## Where a ridden object is drawn this frame (smoothed between physics ticks).
