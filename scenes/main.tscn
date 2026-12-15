@@ -5,6 +5,7 @@
 [ext_resource type="PackedScene" path="res://scenes/vehicle.tscn" id="3_vehicle"]
 [ext_resource type="Script" path="res://scripts/menu.gd" id="4_menu"]
 [ext_resource type="PackedScene" path="res://scenes/part_bin.tscn" id="5_bin"]
+[ext_resource type="PackedScene" path="res://scenes/area_1.tscn" id="6_area1"]
 
 [sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_sky"]
 sky_top_color = Color(0.36, 0.55, 0.86, 1)
@@ -20,10 +21,10 @@ sky = SubResource("Sky_main")
 ambient_light_source = 3
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_ground"]
-size = Vector3(240, 1, 240)
+size = Vector3(240, 20, 190)
 
 [sub_resource type="BoxMesh" id="BoxMesh_ground"]
-size = Vector3(240, 1, 240)
+size = Vector3(240, 20, 190)
 
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_ground"]
 shader = ExtResource("2_ground")
@@ -33,12 +34,6 @@ size = Vector3(4, 0.4, 8)
 
 [sub_resource type="BoxMesh" id="BoxMesh_ramp"]
 size = Vector3(4, 0.4, 8)
-
-[sub_resource type="BoxShape3D" id="BoxShape3D_jump"]
-size = Vector3(7, 0.4, 8)
-
-[sub_resource type="BoxMesh" id="BoxMesh_jump"]
-size = Vector3(7, 0.4, 8)
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_crate"]
 size = Vector3(2, 2, 2)
@@ -61,7 +56,7 @@ rotation_degrees = Vector3(-55, 35, 0)
 shadow_enabled = true
 
 [node name="Ground" type="StaticBody3D" parent="."]
-position = Vector3(0, -0.5, 0)
+position = Vector3(0, -10, 25)
 
 [node name="CollisionShape3D" type="CollisionShape3D" parent="Ground"]
 shape = SubResource("BoxShape3D_ground")
@@ -87,17 +82,6 @@ shape = SubResource("BoxShape3D_ramp")
 mesh = SubResource("BoxMesh_ramp")
 surface_material_override/0 = SubResource("StandardMaterial3D_props")
 
-[node name="JumpRamp" type="StaticBody3D" parent="Props"]
-position = Vector3(0, 1, -30)
-rotation_degrees = Vector3(15, 0, 0)
-
-[node name="CollisionShape3D" type="CollisionShape3D" parent="Props/JumpRamp"]
-shape = SubResource("BoxShape3D_jump")
-
-[node name="Mesh" type="MeshInstance3D" parent="Props/JumpRamp"]
-mesh = SubResource("BoxMesh_jump")
-surface_material_override/0 = SubResource("StandardMaterial3D_props")
-
 [node name="Crate1" type="StaticBody3D" parent="Props"]
 position = Vector3(-12, 1, 12)
 
@@ -117,6 +101,11 @@ shape = SubResource("BoxShape3D_crate")
 [node name="Mesh" type="MeshInstance3D" parent="Props/Crate2"]
 mesh = SubResource("BoxMesh_crate")
 surface_material_override/0 = SubResource("StandardMaterial3D_props")
+
+[node name="Areas" type="Node3D" parent="."]
+
+[node name="Area1" parent="Areas" instance=ExtResource("6_area1")]
+position = Vector3(0, 0, -70)
 
 [node name="PartBins" type="Node3D" parent="."]
 
@@ -171,6 +160,33 @@ offset_bottom = 34.0
 theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
 theme_override_constants/outline_size = 6
 text = "HUD"
+
+[node name="AreaLabel" type="Label" parent="UI"]
+anchors_preset = 10
+anchor_right = 1.0
+offset_top = 44.0
+offset_bottom = 120.0
+grow_horizontal = 2
+theme_override_colors/font_color = Color(1, 0.95, 0.6, 1)
+theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
+theme_override_constants/outline_size = 8
+theme_override_font_sizes/font_size = 24
+horizontal_alignment = 1
+
+[node name="Banner" type="Label" parent="UI"]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_bottom = -180.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+theme_override_colors/font_color = Color(1, 0.85, 0.2, 1)
+theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
+theme_override_constants/outline_size = 16
+theme_override_font_sizes/font_size = 64
+horizontal_alignment = 1
+vertical_alignment = 1
 
 [node name="Menu" type="Control" parent="UI"]
 layout_mode = 3

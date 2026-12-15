@@ -38,6 +38,9 @@ const COLORS := {
 const WHEEL_RADIUS := 0.45
 ## Boosters push along their local +Z (before rotation) with this force (N).
 const BOOSTER_FORCE := 6000.0
+## Boosters stop pushing above this speed (m/s), so a long boost can't send
+## the vehicle off to the moon.
+const BOOSTER_MAX_SPEED := 24.0
 
 
 static func cell_to_local(cell: Vector3i) -> Vector3:

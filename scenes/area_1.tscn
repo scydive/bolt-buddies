@@ -1,0 +1,136 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/challenge_area.gd" id="1_area"]
+[ext_resource type="Shader" path="res://shaders/grid_ground.gdshader" id="2_ground"]
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_ground"]
+shader = ExtResource("2_ground")
+shader_parameter/color_a = Color(0.7, 0.6, 0.4, 1)
+shader_parameter/color_b = Color(0.63, 0.53, 0.35, 1)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_far"]
+size = Vector3(240, 20, 110)
+
+[sub_resource type="BoxMesh" id="BoxMesh_far"]
+size = Vector3(240, 20, 110)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_ramp"]
+size = Vector3(14, 0.4, 8)
+
+[sub_resource type="BoxMesh" id="BoxMesh_ramp"]
+size = Vector3(14, 0.4, 8)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_ramp"]
+albedo_color = Color(0.95, 0.55, 0.2, 1)
+
+[sub_resource type="PlaneMesh" id="PlaneMesh_water"]
+size = Vector2(240, 22)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_water"]
+albedo_color = Color(0.2, 0.45, 0.85, 1)
+roughness = 0.2
+
+[sub_resource type="BoxMesh" id="BoxMesh_line"]
+size = Vector3(30, 0.04, 1)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_line"]
+albedo_color = Color(0.95, 0.95, 0.95, 1)
+
+[sub_resource type="BoxMesh" id="BoxMesh_pad"]
+size = Vector3(12, 0.06, 12)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_pad"]
+albedo_color = Color(1, 0.85, 0.2, 1)
+emission_enabled = true
+emission = Color(1, 0.75, 0.1, 1)
+emission_energy_multiplier = 0.4
+
+[sub_resource type="BoxMesh" id="BoxMesh_post"]
+size = Vector3(0.5, 5, 0.5)
+
+[sub_resource type="BoxMesh" id="BoxMesh_bar"]
+size = Vector3(13.5, 0.6, 0.5)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_post"]
+albedo_color = Color(0.9, 0.2, 0.25, 1)
+
+[node name="Area1" type="Node3D"]
+script = ExtResource("1_area")
+
+[node name="StartLine" type="Node3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 40)
+
+[node name="Stripe" type="MeshInstance3D" parent="StartLine"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.02, 0)
+mesh = SubResource("BoxMesh_line")
+surface_material_override/0 = SubResource("StandardMaterial3D_line")
+
+[node name="Sign" type="Label3D" parent="StartLine"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 6, 0)
+billboard = 1
+modulate = Color(1, 0.95, 0.6, 1)
+pixel_size = 0.015
+text = "AREA 1: THE GAP"
+font_size = 160
+outline_size = 32
+
+[node name="Checkpoint" type="Node3D" parent="."]
+transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 0, 1, 52)
+
+[node name="Ramp" type="StaticBody3D" parent="."]
+position = Vector3(0, 1, 3.86)
+rotation_degrees = Vector3(15, 0, 0)
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Ramp"]
+shape = SubResource("BoxShape3D_ramp")
+
+[node name="Mesh" type="MeshInstance3D" parent="Ramp"]
+mesh = SubResource("BoxMesh_ramp")
+surface_material_override/0 = SubResource("StandardMaterial3D_ramp")
+
+[node name="Water" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -14, -10)
+mesh = SubResource("PlaneMesh_water")
+surface_material_override/0 = SubResource("StandardMaterial3D_water")
+
+[node name="FarSide" type="StaticBody3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -10, -75)
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="FarSide"]
+shape = SubResource("BoxShape3D_far")
+
+[node name="Mesh" type="MeshInstance3D" parent="FarSide"]
+mesh = SubResource("BoxMesh_far")
+surface_material_override/0 = SubResource("ShaderMaterial_ground")
+
+[node name="Finish" type="Node3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, -52)
+
+[node name="Pad" type="MeshInstance3D" parent="Finish"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.03, 0)
+mesh = SubResource("BoxMesh_pad")
+surface_material_override/0 = SubResource("StandardMaterial3D_pad")
+
+[node name="PostLeft" type="MeshInstance3D" parent="Finish"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -6.5, 2.5, 6)
+mesh = SubResource("BoxMesh_post")
+surface_material_override/0 = SubResource("StandardMaterial3D_post")
+
+[node name="PostRight" type="MeshInstance3D" parent="Finish"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 6.5, 2.5, 6)
+mesh = SubResource("BoxMesh_post")
+surface_material_override/0 = SubResource("StandardMaterial3D_post")
+
+[node name="Bar" type="MeshInstance3D" parent="Finish"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 5, 6)
+mesh = SubResource("BoxMesh_bar")
+surface_material_override/0 = SubResource("StandardMaterial3D_post")
+
+[node name="Label" type="Label3D" parent="Finish"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 7, 6)
+billboard = 1
+modulate = Color(1, 0.95, 0.6, 1)
+pixel_size = 0.012
+text = "FINISH"
+font_size = 140
+outline_size = 28

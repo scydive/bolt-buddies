@@ -36,6 +36,17 @@ Your Godot .NET build opens this project fine; GDScript works in both builds.
   Each screen simulates its own ragdoll, so it adds no network traffic.
 - Over-the-shoulder camera, so your own bean doesn't hide where you're aiming parts.
 
+**Week 3: challenge area 1, "The Gap" (in progress)**
+- A canyon cuts across the map past the start line, with a jump ramp at its edge and a finish pad on the far side.
+- Cross the start line to start the timer. Drive onto the finish pad with **everyone on board** (riding or driving)
+  to clear the area. The HUD lists anyone who's still missing.
+- The bare vehicle falls just short. A Booster on the back (hold **Shift**) gets you over. After the first fall, the
+  HUD shows a hint.
+- Fall in and the vehicle (and anyone riding it) is put back behind the start line for a fresh try. A player who falls
+  on their own comes back next to the vehicle.
+- In the air the vehicle levels itself out, so jumps land on the wheels. Boosters stop pushing above 24 m/s.
+- The host decides when a run starts and when the area is cleared. Late joiners get the current state.
+
 ## Controls
 
 | Key | Action |
@@ -84,6 +95,8 @@ scripts/vehicle.gd       Vehicle simulation (host), snapshot playback (clients),
 scripts/parts.gd         The parts catalog: grid, masses and colours, and how each part is built
 scripts/part_bin.gd      Part bins
 scripts/bean_body.gd     The bean character: shapes, procedural animation, visual ragdoll
+scripts/challenge_area.gd  A challenge area: start line, finish zone, timer, "everyone on board" check
+scenes/area_1.tscn       Area 1, The Gap: ramp, canyon, far side and finish pad
 scripts/menu.gd          Menu UI
 shaders/grid_ground.gdshader  Checkerboard ground
 ```
@@ -118,4 +131,5 @@ shaders/grid_ground.gdshader  Checkerboard ground
 
 ## Next up
 
-- **Week 3: challenge areas.**
+- **Week 3, continued: more challenge areas**, each needing a different build, with a gate that opens when the
+  previous area is cleared.

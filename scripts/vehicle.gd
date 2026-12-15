@@ -64,6 +64,10 @@ const NEIGHBOURS: Array[Vector3i] = [
 const CRASH_SPEED_CHANGE := 8.0
 const CRASH_COOLDOWN := 0.5
 const DEBRIS_LIFETIME := 6.0
+## In the air (no wheel touching anything), the vehicle gently turns itself
+## level and stops tumbling, so jumps land on the wheels. Arcade-style.
+const AIR_LEVELING := 6.0
+const AIR_SPIN_DAMPING := 3.0
 
 ## Peer id of the driver, or 0 when the seat is free. Decided by the host.
 var driver_id := 0
@@ -81,6 +85,9 @@ var frame_velocity := Vector3.ZERO
 var parts := {}
 ## Are the boosters firing? (Host: from the driver. Clients: from snapshots.)
 var boosting := false
+## Host: where the vehicle is put back when it falls off the map.
+## A challenge area moves this to its checkpoint.
+var respawn_transform: Transform3D
 
 var _throttle := 0.0
 var _steer := 0.0
@@ -88,7 +95,6 @@ var _handbrake := false
 var _boost := false
 var _input_age := 0.0
 var _snapshots: Array[Dictionary] = []
-var _start_transform: Transform3D
 var _simulating := true
 var _last_velocity := Vector3.ZERO
 var _crash_cooldown := 0.0
@@ -100,7 +106,7 @@ var _crash_cooldown := 0.0
 
 func _ready() -> void:
 	add_to_group("vehicles")
-	_start_transform = global_transform
+	respawn_transform = global_transform
 	frame_transform = global_transform
 	_build_walkable()
 	part_boxes = _compute_part_boxes()
@@ -250,7 +256,8 @@ func _simulate(delta: float) -> void:
 		brake = HANDBRAKE_FORCE
 
 	boosting = _boost and _has_part(Parts.Type.BOOSTER)
-	if boosting:
+	# Above the booster's top speed the flames still show, but they stop pushing.
+	if boosting and linear_velocity.length() < Parts.BOOSTER_MAX_SPEED:
 		for cell: Vector3i in parts:
 			var part: Dictionary = parts[cell]
 			if part.type != Parts.Type.BOOSTER:
@@ -260,10 +267,22 @@ func _simulate(delta: float) -> void:
 			apply_force(global_basis * push * Parts.BOOSTER_FORCE,
 					global_basis * Parts.cell_to_local(cell))
 
+	_air_control(delta)
 	_check_for_crash(delta)
 
 	if global_position.y < FALL_RESET_HEIGHT:
-		_teleport(_start_transform)
+		_teleport(respawn_transform)
+
+
+func _air_control(delta: float) -> void:
+	for child in get_children():
+		if child is VehicleWheel3D and child.is_in_contact():
+			return
+	# Turn towards upright, and slow down flipping and rolling (not turning).
+	var tilt_axis := global_basis.y.cross(Vector3.UP) # Length is sin(tilt angle).
+	var yaw_spin := Vector3.UP * angular_velocity.dot(Vector3.UP)
+	var tumble := angular_velocity - yaw_spin
+	angular_velocity += (tilt_axis * AIR_LEVELING - tumble * AIR_SPIN_DAMPING) * delta
 
 
 func _check_for_crash(delta: float) -> void:

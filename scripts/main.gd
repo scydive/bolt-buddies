@@ -15,6 +15,12 @@ const PLAYER_SCENE := preload("res://scenes/player.tscn")
 @onready var players: Node3D = $Players
 @onready var menu: Control = $UI/Menu
 @onready var hud_label: Label = $UI/HUD
+@onready var area_label: Label = $UI/AreaLabel
+@onready var banner: Label = $UI/Banner
+
+## How long the "AREA CLEARED" banner stays up (seconds).
+const BANNER_TIME := 5.0
+var _banner_left := 0.0
 
 
 func _ready() -> void:
@@ -29,10 +35,20 @@ func _ready() -> void:
 	menu.set_status(Network.last_message)
 	Network.last_message = ""
 	hud_label.hide()
+	area_label.hide()
+	banner.hide()
+	for area: ChallengeArea in get_tree().get_nodes_in_group("challenge_areas"):
+		area.announced.connect(_show_banner)
 	_handle_command_line()
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
+	_banner_left -= delta
+	banner.visible = _banner_left > 0.0
+	if area_label.visible:
+		# Only one area so far; later this shows the area the crew is in.
+		var area := get_tree().get_first_node_in_group("challenge_areas") as ChallengeArea
+		area_label.text = area.status_text() if area else ""
 	if hud_label.visible:
 		var role := "Host" if multiplayer.is_server() else "Client"
 		hud_label.text = "%s  |  Players: %d  |  WASD move/drive  Space jump/handbrake  Shift boost  |  E grab part/drive  LMB place  RMB take  Q rotate  |  R flip vehicle  Esc mouse" \
@@ -70,6 +86,12 @@ func _on_connection_lost(reason: String) -> void:
 func _enter_game() -> void:
 	menu.hide()
 	hud_label.show()
+	area_label.show()
+
+
+func _show_banner(text: String) -> void:
+	banner.text = text
+	_banner_left = BANNER_TIME
 
 
 # --- Host only --------------------------------------------------------------

@@ -35,6 +35,8 @@ const CAMERA_SHOULDER := 0.8
 const WALK_CAMERA_DISTANCE := 5.0
 const DRIVE_CAMERA_DISTANCE := 9.0
 const FALL_RESPAWN_HEIGHT := -25.0
+## Moving further than this in one tick counts as a teleport, not speed (m).
+const TELEPORT_DISTANCE := 3.0
 ## Physics layers 1 "world" + 3 "walkable" (bit values 1 + 4): what we stand on.
 const STAND_MASK := 1 | 4
 ## Physics layer 3 "walkable" (bit value 4): vehicles' walkable bodies.
@@ -135,6 +137,7 @@ func _enter_tree() -> void:
 
 
 func _ready() -> void:
+	add_to_group("players")
 	_apply_player_color()
 	name_label.text = display_name
 
@@ -176,10 +179,18 @@ func _apply_player_color() -> void:
 	model.color = Color.from_hsv(hue, 0.65, 0.95)
 
 
+## Fell off the map: come back next to the vehicle, so you're with the crew.
+## If the vehicle is falling too, go to where it will be put back.
+## Without a vehicle, use the spawn points.
 func _respawn() -> void:
 	var points := get_tree().get_nodes_in_group("spawn_points")
 	var spawn := Vector3(0, 1, 8)
-	if not points.is_empty():
+	var vehicle := get_tree().get_first_node_in_group("vehicles") as Vehicle
+	if vehicle and vehicle.frame_transform.origin.y > -1.0:
+		spawn = vehicle.exit_transform().origin + Vector3.UP * 0.5
+	elif vehicle:
+		spawn = vehicle.respawn_transform * vehicle.exit_point.position + Vector3.UP * 0.5
+	elif not points.is_empty():
 		var point: Node3D = points[absi(name.to_int()) % points.size()]
 		spawn = point.global_position
 	spawn += Vector3(randf_range(-0.75, 0.75), 0.0, randf_range(-0.75, 0.75))
@@ -373,7 +384,11 @@ func _carry_with_vehicle(delta: float) -> void:
 	var motion := new_frame * _ride_frame.affine_inverse()
 	var old_position := global_position
 	global_position = motion * global_position
-	_ride_velocity = (global_position - old_position) / delta
+	var moved := global_position - old_position
+	# A jump this big in one tick is the vehicle being put back after a fall:
+	# come along, but don't count it as speed (it would fling us away later).
+	if moved.length() < TELEPORT_DISTANCE:
+		_ride_velocity = moved / delta
 
 	var spin := wrapf(_yaw_of(new_frame) - _yaw_of(_ride_frame), -PI, PI)
 	_camera_yaw += spin
