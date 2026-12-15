@@ -24,6 +24,9 @@ const SAVE_PATH := "user://progress.json"
 var bank := 0
 ## Part types unlocked with money (free parts aren't listed; see Parts.PRICES).
 var unlocked_parts: Array[int] = []
+## Host: parts players found in crates (or took off the vehicle) that aren't
+## unlocked, so they may place them anyway: peer id -> Array of part types.
+var _field_parts := {}
 
 
 func _ready() -> void:
@@ -50,6 +53,24 @@ func request_unlock(type: int) -> void:
 		_try_unlock(type)
 	else:
 		_rpc_request_unlock.rpc_id(1, type)
+
+
+## Host: this player got a part from the field (a crate, or off the vehicle).
+## If it's locked, remember it, so they may still place it.
+func grant_field_part(peer_id: int, type: int) -> void:
+	if not is_unlocked(type):
+		_field_parts.get_or_add(peer_id, []).append(type)
+
+
+## Host: may this player place this part? Uses up a field part if it's locked.
+func use_part(peer_id: int, type: int) -> bool:
+	if is_unlocked(type):
+		return true
+	var found: Array = _field_parts.get(peer_id, [])
+	if type in found:
+		found.erase(type)
+		return true
+	return false
 
 
 ## Host: put money in the bank (loot brought home) and save.

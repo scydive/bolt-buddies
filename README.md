@@ -104,19 +104,28 @@ Your Godot .NET build opens this project fine; GDScript works in both builds.
   start over.
 - The host checks every purchase (enough money, not already unlocked) and refuses to place locked parts.
 
+**Spare parts in the field (done)**
+- Past each checkpoint there's a **spare-part crate** (brown, with bands) and a **toolbox** (red, with a handle).
+- A crate holds a fixed set of parts (its sign lists them). Walk up, pick one with **Q**, take it with **E**, then
+  place it like any part. Once it's empty, it's empty. Crates can hold parts you haven't unlocked yet: a lucky find
+  you may place anyway (and take off and put back on). The host keeps track of who found what.
+- A toolbox fixes every dent and chip on the vehicle, if it's parked close by (about 9 m). It has 1 or 2 uses.
+  Parts that broke off completely don't come back: replace them from a crate.
+- **Drive again** fills every crate and toolbox up again. Late joiners see what's left.
+
 ## Controls
 
 | Key | Action |
 |---|---|
 | WASD | Move, or drive when in the driver seat (physical keys, so it works on any keyboard layout) |
 | Space | Jump, or handbrake when driving |
-| E | Take the driver seat (stand near it) or get out; grab a part from a bin (or buy a locked one); pick up loot, or put it down in front of you |
+| E | Take the driver seat (stand near it) or get out; grab a part from a bin (or buy a locked one); take a part from a crate or use a toolbox; pick up loot, or put it down in front of you |
 | R | Flip the vehicle back onto its wheels |
 | T | Regroup: the vehicle and the crew go back to the last checkpoint |
 | Tab | Show or hide the results after finishing a level |
 | Left mouse | Place the part you're holding, or throw the loot you're carrying |
 | Right mouse | Take a part off the vehicle, or put away the part you're holding |
-| Q | Rotate the part you're holding |
+| Q | Rotate the part you're holding, or pick which part to take from a spare-part crate |
 | Shift | Fire the boosters (when driving) |
 | Mouse | Look |
 | Esc | Free the mouse. Click to capture it again |
@@ -154,7 +163,8 @@ scripts/player.gd        Walking, driving, riding, camera, network sync   <- rea
 scripts/vehicle.gd       Vehicle simulation (host), snapshot playback (clients), building and crashes
 scripts/parts.gd         The parts catalog: grid, chunks, masses and colours, how each part is built,
                          and the rounded block mesh
-scripts/part_bin.gd      Part bins
+scripts/part_bin.gd      Part bins (and buying locked parts)
+scripts/part_crate.gd    Spare-part crates and toolboxes out on the route
 scripts/bean_body.gd     The bean character: shapes, procedural animation, visual ragdoll
 scripts/loot.gd          A piece of loot: physics, carrying, network playback
 scripts/loot_manager.gd  All loot in a level ("Loot" node): snapshots, what's on board
@@ -197,6 +207,5 @@ shaders/grid_ground.gdshader  Checkerboard ground
 
 ## Next up
 
-1. **Spare-part crates** along the route, so the crew can repair and rebuild in the field.
-2. **Level 1:** a terrain generator plus modular obstacle pieces, for a long meadow route (with The Gap in it).
-3. Levels 2 and 3 if there's time.
+1. **Level 1:** a terrain generator plus modular obstacle pieces, for a long meadow route (with The Gap in it).
+2. Levels 2 and 3 if there's time.

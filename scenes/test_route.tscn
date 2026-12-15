@@ -2,6 +2,7 @@
 
 [ext_resource type="Script" path="res://scripts/level.gd" id="1_area"]
 [ext_resource type="Shader" path="res://shaders/grid_ground.gdshader" id="2_ground"]
+[ext_resource type="Script" path="res://scripts/part_crate.gd" id="3_crate"]
 
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_ground"]
 shader = ExtResource("2_ground")
@@ -160,6 +161,28 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, -35)
 
 [node name="Gate2" type="Node3D" parent="Checkpoints"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, -125)
+
+[node name="Supplies" type="Node3D" parent="."]
+
+[node name="Spares1" type="StaticBody3D" parent="Supplies"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 9, 0, -42)
+script = ExtResource("3_crate")
+contents = PackedInt32Array(0, 0, 0, 1, 1, 4, 4)
+
+[node name="Toolbox1" type="StaticBody3D" parent="Supplies"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 12, 0, -42)
+script = ExtResource("3_crate")
+repairs = 2
+
+[node name="Spares2" type="StaticBody3D" parent="Supplies"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 9, 0, -132)
+script = ExtResource("3_crate")
+contents = PackedInt32Array(0, 0, 2, 3, 5, 5)
+
+[node name="Toolbox2" type="StaticBody3D" parent="Supplies"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 12, 0, -132)
+script = ExtResource("3_crate")
+repairs = 1
 
 [node name="Logs" type="Node3D" parent="."]
 

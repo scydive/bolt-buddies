@@ -360,9 +360,17 @@ func _handle_vehicle_keys() -> void:
 	var bin := _nearest_part_bin() if not nearby and not carried else null
 	for part_bin: PartBin in get_tree().get_nodes_in_group("part_bins"):
 		part_bin.show_prompt(part_bin == bin)
+	var crate: PartCrate = null
+	if not nearby and not bin and not carried and held_part < 0:
+		crate = _nearest_part_crate()
+	for part_crate: PartCrate in get_tree().get_nodes_in_group("part_crates"):
+		part_crate.show_prompt(part_crate == crate)
+	if crate and Input.is_action_just_pressed("rotate_part"):
+		crate.next_choice()
 	var manager := _loot_manager()
 	var loot: Loot = null
-	if manager and not _driving and not nearby and not bin and not carried and held_part < 0:
+	if manager and not _driving and not nearby and not bin and not crate and not carried \
+			and held_part < 0:
 		loot = manager.nearest(global_position)
 	if manager:
 		manager.show_prompts(loot)
@@ -377,6 +385,8 @@ func _handle_vehicle_keys() -> void:
 		elif bin:
 			if bin.use():
 				held_part = bin.part_type
+		elif crate:
+			crate.use()
 			_held_rotation = 0
 		elif loot:
 			loot.request_pick_up()
@@ -420,6 +430,25 @@ func _nearest_free_vehicle() -> Vehicle:
 		if vehicle.can_reach_seat(global_position):
 			return vehicle
 	return null
+
+
+## A crate gave us this part (see PartCrate).
+func take_part(type: int) -> void:
+	if held_part < 0:
+		held_part = type
+		_held_rotation = 0
+
+
+func _nearest_part_crate() -> PartCrate:
+	if _driving:
+		return null
+	var best: PartCrate = null
+	for crate: PartCrate in get_tree().get_nodes_in_group("part_crates"):
+		if crate.can_reach(global_position) and (best == null
+				or global_position.distance_to(crate.global_position)
+				< global_position.distance_to(best.global_position)):
+			best = crate
+	return best
 
 
 func _nearest_part_bin() -> PartBin:

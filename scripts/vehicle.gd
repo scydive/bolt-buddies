@@ -207,6 +207,23 @@ func request_reset() -> void:
 		_rpc_request_reset.rpc_id(1)
 
 
+## Is any part missing chunks (or hit points)?
+func is_damaged() -> bool:
+	for part: Dictionary in parts.values():
+		if part.chunks != Parts.FULL_CHUNKS[part.type]:
+			return true
+	return false
+
+
+## Host: fix every dent (parts that broke off stay gone).
+func repair() -> void:
+	var list := []
+	for cell: Vector3i in parts:
+		list.append([cell, parts[cell].type, parts[cell].rot, Parts.FULL_CHUNKS[parts[cell].type]])
+	_rpc_all_parts(list) # It only goes to the others.
+	_rpc_all_parts.rpc(list)
+
+
 ## Host: put the vehicle back at respawn_transform (the last checkpoint).
 func reset_to_checkpoint() -> void:
 	_teleport(respawn_transform)
@@ -499,13 +516,14 @@ func _on_player_joined(peer_id: int) -> void:
 	_rpc_all_parts.rpc_id(peer_id, list)
 
 
-func _try_place(cell: Vector3i, type: int, rotation_steps: int) -> void:
-	if can_place(cell) and Parts.NAMES.has(type) and Progress.is_unlocked(type):
+func _try_place(cell: Vector3i, type: int, rotation_steps: int, peer_id := 1) -> void:
+	if can_place(cell) and Parts.NAMES.has(type) and Progress.use_part(peer_id, type):
 		_rpc_add_part.rpc(cell, type, posmod(rotation_steps, 4))
 
 
-func _try_take(cell: Vector3i) -> void:
+func _try_take(cell: Vector3i, peer_id := 1) -> void:
 	if parts.has(cell):
+		Progress.grant_field_part(peer_id, parts[cell].type) # Locked finds can go back on.
 		_rpc_remove_part.rpc(cell)
 
 
@@ -713,12 +731,12 @@ func _rpc_driver_input(throttle: float, steer: float, handbrake: bool, boost: bo
 
 @rpc("any_peer", "call_remote", "reliable")
 func _rpc_request_place(cell: Vector3i, type: int, rotation_steps: int) -> void:
-	_try_place(cell, type, rotation_steps)
+	_try_place(cell, type, rotation_steps, multiplayer.get_remote_sender_id())
 
 
 @rpc("any_peer", "call_remote", "reliable")
 func _rpc_request_take(cell: Vector3i) -> void:
-	_try_take(cell)
+	_try_take(cell, multiplayer.get_remote_sender_id())
 
 
 # --- Setup ------------------------------------------------------------------
