@@ -18,7 +18,8 @@ extends VehicleBody3D
 ## Players ask the host to place or take a part; the host checks it and tells
 ## everyone (_rpc_add_part / _rpc_remove_part). Each part's collision shapes
 ## become shapes of this body, so the whole vehicle stays one physics body.
-## Hard crashes knock parts off the side that hit; they fly off as debris.
+## Hard crashes knock chunks off the side that hit (see "Chunks" in parts.gd);
+## they fly off as debris. A part that's mostly gone falls off whole.
 ##
 ## Forward is +Z (Godot's VehicleBody3D convention).
 
@@ -60,8 +61,13 @@ const NEIGHBOURS: Array[Vector3i] = [
 	Vector3i.LEFT, Vector3i.RIGHT, Vector3i.UP, Vector3i.DOWN, Vector3i.FORWARD, Vector3i.BACK,
 ]
 ## A speed change bigger than this in a single tick (m/s) is a crash that
-## knocks parts off. Landing a normal jump stays below it.
+## knocks chunks off. Landing a normal jump stays below it.
 const CRASH_SPEED_CHANGE := 8.0
+## How many chunks a crash knocks off: a few, plus more for harder hits.
+const CRASH_MIN_CHUNKS := 2
+const CRASH_MAX_CHUNKS := 16
+## Each extra chunk needs this much more speed change (m/s).
+const CRASH_SPEED_PER_CHUNK := 3.0
 const CRASH_COOLDOWN := 0.5
 const DEBRIS_LIFETIME := 6.0
 ## In the air (no wheel touching anything), the vehicle gently turns itself
@@ -81,7 +87,7 @@ var part_boxes: Array[AABB] = []
 ## How fast the vehicle moved this tick (world space). Same on every machine.
 var frame_velocity := Vector3.ZERO
 ## The parts built onto the vehicle.
-## cell (Vector3i) -> {type, rot, visual, shapes, wheel, flame}
+## cell (Vector3i) -> {type, rot, chunks, visual, shapes, wheel, flame}
 var parts := {}
 ## Are the boosters firing? (Host: from the driver. Clients: from snapshots.)
 var boosting := false
@@ -98,6 +104,8 @@ var _snapshots: Array[Dictionary] = []
 var _simulating := true
 var _last_velocity := Vector3.ZERO
 var _crash_cooldown := 0.0
+## Draws every block chunk of the vehicle as one smooth mesh.
+var _blocks_mesh: MeshInstance3D
 
 @onready var driver_seat: Marker3D = $DriverSeat
 @onready var exit_point: Marker3D = $ExitPoint
@@ -110,6 +118,13 @@ func _ready() -> void:
 	frame_transform = global_transform
 	_build_walkable()
 	part_boxes = _compute_part_boxes()
+	_blocks_mesh = MeshInstance3D.new()
+	_blocks_mesh.name = "Blocks"
+	var material := StandardMaterial3D.new()
+	material.albedo_color = Parts.COLORS[Parts.Type.BLOCK]
+	material.roughness = 0.55
+	_blocks_mesh.material_override = material
+	add_child(_blocks_mesh)
 	seat_prompt.visible = false
 	mass = BASE_MASS
 	Network.player_left.connect(_on_player_left)
@@ -296,13 +311,41 @@ func _check_for_crash(delta: float) -> void:
 
 	# The side that hit is the one facing against the change in velocity.
 	var hit_side := (global_basis.inverse() * -change).normalized()
-	var cells := parts.keys()
-	cells.sort_custom(func(a: Vector3i, b: Vector3i) -> bool:
-		return Parts.cell_to_local(a).dot(hit_side) > Parts.cell_to_local(b).dot(hit_side))
-	var count := clampi(int((change.length() - CRASH_SPEED_CHANGE) / 4.0) + 1, 1, 3)
-	for i in mini(count, cells.size()):
-		var toss := Vector3(randf_range(-3, 3), randf_range(3, 6), randf_range(-3, 3))
-		_rpc_break_part.rpc(cells[i], velocity_before + toss)
+
+	# Every chunk left (wheels and boosters: every hit point, all at the part).
+	var chunks: Array[Dictionary] = []
+	for cell: Vector3i in parts:
+		var part: Dictionary = parts[cell]
+		for i in 8:
+			if part.chunks & (1 << i):
+				var where := Parts.cell_to_local(cell)
+				if Parts.has_chunk_shapes(part.type):
+					where += Parts.rotation_basis(part.rot) * Parts.chunk_offset(i)
+				chunks.append({cell = cell, bit = 1 << i, where = where})
+	# The impact is at the chunk furthest out on that side. Knock off the chunks
+	# closest to it: the furthest out first, and less the further off to the side.
+	var impact: Vector3 = chunks[0].where
+	for chunk in chunks:
+		if chunk.where.dot(hit_side) > impact.dot(hit_side):
+			impact = chunk.where
+	for chunk in chunks:
+		var offset: Vector3 = chunk.where - impact
+		chunk.score = offset.dot(hit_side) - offset.slide(hit_side).length()
+	chunks.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.score > b.score)
+	var count := clampi(CRASH_MIN_CHUNKS + int((change.length() - CRASH_SPEED_CHANGE) / CRASH_SPEED_PER_CHUNK),
+			CRASH_MIN_CHUNKS, CRASH_MAX_CHUNKS)
+
+	var left := {} # cell -> chunks it still has
+	for i in mini(count, chunks.size()):
+		var cell: Vector3i = chunks[i].cell
+		left[cell] = left.get(cell, parts[cell].chunks) & ~chunks[i].bit
+	var damage := []
+	for cell: Vector3i in left:
+		var type: int = parts[cell].type
+		# Mostly gone? Then the rest breaks off too.
+		var remaining: int = left[cell] if Parts.count_chunks(left[cell]) >= Parts.MIN_CHUNKS[type] else 0
+		damage.append([cell, remaining])
+	_rpc_damage.rpc(damage, velocity_before)
 
 
 func _has_part(type: Parts.Type) -> bool:
@@ -364,7 +407,7 @@ func _on_player_left(peer_id: int) -> void:
 func _on_player_joined(peer_id: int) -> void:
 	var list := []
 	for cell: Vector3i in parts:
-		list.append([cell, parts[cell].type, parts[cell].rot])
+		list.append([cell, parts[cell].type, parts[cell].rot, parts[cell].chunks])
 	_rpc_all_parts.rpc_id(peer_id, list)
 
 
@@ -410,17 +453,22 @@ func _rpc_state(time: float, pos: Vector3, rot: Quaternion, vel: Vector3,
 
 @rpc("authority", "call_local", "reliable")
 func _rpc_add_part(cell: Vector3i, type: int, rotation_steps: int) -> void:
+	_add_part(cell, type, rotation_steps, Parts.FULL_CHUNKS[type])
+	_on_parts_changed()
+
+
+## Adds (or rebuilds) the part in a cell, with the chunks it has left.
+func _add_part(cell: Vector3i, type: int, rotation_steps: int, chunks: int) -> void:
 	if parts.has(cell):
 		_remove_part_nodes(cell)
-	var built := Parts.build(type, cell, rotation_steps)
+	var built := Parts.build(type, cell, rotation_steps, chunks)
 	add_child(built.visual)
 	for shape: CollisionShape3D in built.shapes:
 		add_child(shape)
 	if built.wheel:
 		add_child(built.wheel)
-	parts[cell] = {type = type, rot = rotation_steps, visual = built.visual,
+	parts[cell] = {type = type, rot = rotation_steps, chunks = chunks, visual = built.visual,
 			shapes = built.shapes, wheel = built.wheel, flame = built.flame}
-	_on_parts_changed()
 
 
 @rpc("authority", "call_local", "reliable")
@@ -430,18 +478,37 @@ func _rpc_remove_part(cell: Vector3i) -> void:
 		_on_parts_changed()
 
 
-## A part breaks off in a crash: remove it and throw a loose copy (just for show).
+## A crash damaged some parts. Each entry is [cell, chunks it has left]; 0 means
+## the part broke off. What came off flies away as loose debris (just for show).
 @rpc("authority", "call_local", "reliable")
-func _rpc_break_part(cell: Vector3i, velocity: Vector3) -> void:
-	if not parts.has(cell):
-		return
-	var part: Dictionary = parts[cell]
-	var where := frame_transform * Transform3D(Parts.rotation_basis(part.rot), Parts.cell_to_local(cell))
-	var debris := Parts.build_debris(part.type, where, velocity)
+func _rpc_damage(damage: Array, velocity: Vector3) -> void:
+	for entry: Array in damage:
+		var cell: Vector3i = entry[0]
+		var remaining: int = entry[1]
+		if not parts.has(cell):
+			continue
+		var part: Dictionary = parts[cell]
+		var where := frame_transform * Transform3D(Parts.rotation_basis(part.rot), Parts.cell_to_local(cell))
+		if remaining == 0 and not Parts.has_chunk_shapes(part.type):
+			_throw_debris(Parts.build_debris(part.type, where, velocity + _toss()))
+		else:
+			for i in 8:
+				if part.chunks & ~remaining & (1 << i):
+					_throw_debris(Parts.build_chunk_debris(part.type, i, where, velocity + _toss()))
+		if remaining == 0:
+			_remove_part_nodes(cell)
+		else:
+			_add_part(cell, part.type, part.rot, remaining)
+	_on_parts_changed()
+
+
+func _throw_debris(debris: RigidBody3D) -> void:
 	get_tree().current_scene.add_child(debris)
 	get_tree().create_timer(DEBRIS_LIFETIME).timeout.connect(debris.queue_free)
-	_remove_part_nodes(cell)
-	_on_parts_changed()
+
+
+static func _toss() -> Vector3:
+	return Vector3(randf_range(-3, 3), randf_range(3, 6), randf_range(-3, 3))
 
 
 ## Host -> a player who just joined: the whole vehicle as it is now.
@@ -450,7 +517,7 @@ func _rpc_all_parts(list: Array) -> void:
 	for cell: Vector3i in parts.keys():
 		_remove_part_nodes(cell)
 	for entry: Array in list:
-		_rpc_add_part(entry[0], entry[1], entry[2])
+		_add_part(entry[0], entry[1], entry[2], entry[3])
 	_on_parts_changed()
 
 
@@ -468,9 +535,19 @@ func _remove_part_nodes(cell: Vector3i) -> void:
 
 func _on_parts_changed() -> void:
 	var total := BASE_MASS
-	for part: Dictionary in parts.values():
-		total += Parts.MASS[part.type]
+	var block_chunks := {}
+	for cell: Vector3i in parts:
+		var part: Dictionary = parts[cell]
+		# Chipped parts weigh less.
+		total += Parts.MASS[part.type] * Parts.count_chunks(part.chunks) \
+				/ Parts.count_chunks(Parts.FULL_CHUNKS[part.type])
+		if part.type == Parts.Type.BLOCK:
+			for i in 8:
+				if part.chunks & (1 << i):
+					block_chunks[Parts.chunk_grid_cell(cell, part.rot, i)] = true
 	mass = total
+	_blocks_mesh.mesh = Parts.build_block_mesh(block_chunks, Parts.GRID_ORIGIN) \
+			if not block_chunks.is_empty() else null
 	_rebuild_walkable()
 	part_boxes = _compute_part_boxes()
 

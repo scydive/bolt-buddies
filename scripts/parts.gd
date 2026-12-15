@@ -5,9 +5,19 @@ class_name Parts
 ## sits on top of the middle of the bed. The bed itself fills the cells at
 ## y = -1 (see Vehicle.BED_CELLS).
 ##
+## Chunks: blocks and ramps are made of chunks, the cell split 2x2x2 (0.5 m
+## each). Crashes knock chunks off, so parts get dented instead of always
+## falling off whole. A part's `chunks` is a bitmask of the chunks it still has.
+## Chunk i sits in the octant x = i & 1, y = (i >> 1) & 1, z = (i >> 2) & 1
+## (0 = the minus side), in the part's own space before rotation. Wheels and
+## boosters have nothing to chip off; their bits are just hit points.
+##
+## Blocks aren't drawn one by one: the vehicle draws all its block chunks as one
+## mesh (build_block_mesh), rounded on the outside only, so touching blocks
+## blend into one smooth surface.
+##
 ## Every part is built from simple shapes in code here, so there are no assets
-## to manage yet. To give a part nicer looks later, change its _build_* function
-## (for example, to load a model) and keep the collision shapes the same.
+## to manage yet.
 
 enum Type { BLOCK, WHEEL, RAMP, BOOSTER }
 
@@ -35,6 +45,25 @@ const COLORS := {
 	Type.BOOSTER: Color(0.85, 0.25, 0.25),
 }
 
+const CHUNK_SIZE := 0.5
+## Every chunk (or hit point) of a fresh part. A ramp has no top-front chunk:
+## the slope cuts through the chunks below and behind it instead.
+const FULL_CHUNKS := {
+	Type.BLOCK: 0xFF,
+	Type.WHEEL: 0x0F,
+	Type.RAMP: 0x3F,
+	Type.BOOSTER: 0x0F,
+}
+## With fewer chunks than this left, the rest of the part breaks off.
+const MIN_CHUNKS := {
+	Type.BLOCK: 3,
+	Type.WHEEL: 1,
+	Type.RAMP: 2,
+	Type.BOOSTER: 1,
+}
+## How round the outside edges of blocks are (m).
+const BLOCK_ROUNDING := 0.12
+
 const WHEEL_RADIUS := 0.45
 ## Boosters push along their local +Z (before rotation) with this force (N).
 const BOOSTER_FORCE := 6000.0
@@ -56,31 +85,86 @@ static func rotation_basis(rotation_steps: int) -> Basis:
 	return Basis(Vector3.UP, rotation_steps * PI * 0.5)
 
 
+## Do this part's chunks have their own shapes (blocks, ramps)? If not (wheels,
+## boosters), its chunk bits are only hit points.
+static func has_chunk_shapes(type: int) -> bool:
+	return type == Type.BLOCK or type == Type.RAMP
+
+
+## Centre of chunk i, in the part's own space (before rotation).
+static func chunk_offset(i: int) -> Vector3:
+	return Vector3((i & 1) - 0.5, ((i >> 1) & 1) - 0.5, ((i >> 2) & 1) - 0.5) * CHUNK_SIZE
+
+
+static func count_chunks(mask: int) -> int:
+	var count := 0
+	while mask:
+		count += mask & 1
+		mask >>= 1
+	return count
+
+
+## Which chunk of the vehicle-wide chunk grid chunk i of a part fills.
+## (The grid has 2x2x2 chunks per building cell; see build_block_mesh.)
+static func chunk_grid_cell(cell: Vector3i, rotation_steps: int, i: int) -> Vector3i:
+	var local := Vector3(cell) * CELL_SIZE + rotation_basis(rotation_steps) * chunk_offset(i)
+	return Vector3i((local / CHUNK_SIZE).floor())
+
+
 ## Builds a part placed in `cell`, in the vehicle's space. Returns:
 ## - "visual": Node3D with the meshes (add it as a child of the vehicle)
 ## - "shapes": CollisionShape3Ds (add them as direct children of the vehicle body)
 ## - "wheel": a VehicleWheel3D for wheels (add it to the vehicle), else null
 ## - "flame": the booster flame Node3D (show it while boosting), else null
-static func build(type: Type, cell: Vector3i, rotation_steps: int) -> Dictionary:
+## - "visual" of a block is empty: the vehicle draws all its blocks together.
+## `chunks` is what's left of the part (see FULL_CHUNKS); -1 means all of it.
+static func build(type: Type, cell: Vector3i, rotation_steps: int, chunks := -1) -> Dictionary:
+	var full: int = FULL_CHUNKS[type]
+	chunks = full if chunks < 0 else chunks & full
 	var placement := Transform3D(rotation_basis(rotation_steps), cell_to_local(cell))
 	var result := {visual = Node3D.new(), shapes = [], wheel = null, flame = null}
 	var visual: Node3D = result.visual
 	visual.name = "%s_%d_%d_%d" % [NAMES[type], cell.x, cell.y, cell.z]
 	visual.transform = placement
+	var missing := count_chunks(full) - count_chunks(chunks)
 
 	match type:
 		Type.BLOCK:
-			visual.add_child(_mesh(_box_mesh(Vector3.ONE * 0.98), COLORS[type]))
-			result.shapes.append(_shape(_box_shape(Vector3.ONE), placement))
+			if chunks == full: # Whole: one box is cheaper than eight.
+				result.shapes.append(_shape(_box_shape(Vector3.ONE), placement))
+			else:
+				for i in 8:
+					if chunks & (1 << i):
+						var box := _box_shape(Vector3.ONE * CHUNK_SIZE)
+						result.shapes.append(_shape(box, placement * Transform3D(Basis(), chunk_offset(i))))
 		Type.RAMP:
-			var wedge := _mesh(_ramp_mesh(), COLORS[type])
-			wedge.rotation_degrees = Vector3(0, -90, 0) # Prism slopes along X; turn it to slope along Z.
-			visual.add_child(wedge)
-			result.shapes.append(_shape(_ramp_shape(), placement))
+			if chunks == full:
+				visual.add_child(_mesh(hull_mesh(_ramp_points()), COLORS[type]))
+				result.shapes.append(_shape(_convex_shape(_ramp_points()), placement))
+			else:
+				for i in 8:
+					if chunks & (1 << i):
+						var points := _chunk_points(type, i)
+						visual.add_child(_mesh(hull_mesh(points), COLORS[type]))
+						result.shapes.append(_shape(_convex_shape(points), placement))
 		Type.BOOSTER:
-			var body := _mesh(_cylinder_mesh(0.3, 0.9), COLORS[type])
+			var look := Node3D.new() # Gets battered (tilted, darker) as it takes hits.
+			visual.add_child(look)
+			var color := _battered_color(COLORS[type], missing)
+			# Pushes towards its rounded nose (+Z); the flame comes out the back.
+			var body := _mesh(_cylinder_mesh(0.3, 0.55), color)
 			body.rotation_degrees = Vector3(90, 0, 0)
-			visual.add_child(body)
+			body.position = Vector3(0, 0, -0.075)
+			look.add_child(body)
+			var nose := _mesh(_sphere_mesh(0.3), color)
+			nose.position = Vector3(0, 0, 0.2)
+			look.add_child(nose)
+			# Cylinders point along +Y; turned to +Z, the "bottom" end faces -Z.
+			var nozzle := _mesh(_cylinder_mesh(0.26, 0.2, 0.18), Color(0.25, 0.25, 0.28))
+			nozzle.rotation_degrees = Vector3(90, 0, 0)
+			nozzle.position = Vector3(0, 0, -0.45)
+			look.add_child(nozzle)
+			_batter(look, missing, cell)
 			var flame := _mesh(_cylinder_mesh(0.2, 0.8, 0.02), Color(1.0, 0.6, 0.1), true)
 			flame.rotation_degrees = Vector3(-90, 0, 0)
 			flame.position = Vector3(0, 0, -0.85)
@@ -105,9 +189,15 @@ static func build(type: Type, cell: Vector3i, rotation_steps: int) -> Dictionary
 			wheel.damping_relaxation = 2.5
 			wheel.wheel_friction_slip = 2.5
 			wheel.wheel_roll_influence = 0.3
+			var look := Node3D.new() # Gets wobbly as it takes hits.
+			wheel.add_child(look)
 			var tyre := _mesh(_cylinder_mesh(WHEEL_RADIUS, 0.35), COLORS[type])
 			tyre.rotation_degrees = Vector3(0, 0, 90)
-			wheel.add_child(tyre)
+			look.add_child(tyre)
+			var hub := _mesh(_cylinder_mesh(0.2, 0.37), _battered_color(Color(0.75, 0.75, 0.8), missing))
+			hub.rotation_degrees = Vector3(0, 0, 90)
+			look.add_child(hub)
+			_batter(look, missing, cell)
 			result.wheel = wheel
 	return result
 
@@ -116,6 +206,8 @@ static func build(type: Type, cell: Vector3i, rotation_steps: int) -> Dictionary
 static func build_preview(type: Type) -> Node3D:
 	var built := build(type, Vector3i.ZERO, 0)
 	var root := Node3D.new()
+	if type == Type.BLOCK:
+		root.add_child(_mesh(block_mesh_of_one(), COLORS[type]))
 	var source: Node3D = built.wheel if built.wheel else built.visual
 	for child in source.get_children():
 		if child == built.flame:
@@ -148,6 +240,191 @@ static func build_debris(type: Type, world_transform: Transform3D, velocity: Vec
 	return debris
 
 
+## A chunk knocked off a part (or a chip off a wheel or booster). Just for show.
+## `world_transform` is the part's placement in the world.
+static func build_chunk_debris(type: Type, i: int, world_transform: Transform3D,
+		velocity: Vector3) -> RigidBody3D:
+	var debris := RigidBody3D.new()
+	debris.collision_layer = 0
+	debris.collision_mask = 1
+	debris.mass = MASS[type] / 8.0
+	var mesh: Mesh
+	var center := Vector3.ZERO
+	if type == Type.RAMP:
+		var points := _chunk_points(type, i)
+		for point in points:
+			center += point / points.size()
+		for j in points.size():
+			points[j] -= center
+		mesh = hull_mesh(points)
+	else:
+		mesh = _chunk_mesh()
+		center = chunk_offset(i) if type == Type.BLOCK else Vector3.ZERO
+	var look := _mesh(mesh, COLORS[type])
+	if not has_chunk_shapes(type):
+		look.scale = Vector3.ONE * 0.6 # A small chip off a wheel or booster.
+	debris.add_child(look)
+	var shape := CollisionShape3D.new()
+	shape.shape = _box_shape(Vector3.ONE * CHUNK_SIZE * 0.7)
+	debris.add_child(shape)
+	debris.transform = world_transform * Transform3D(Basis(), center)
+	debris.linear_velocity = velocity
+	debris.angular_velocity = Vector3(randf_range(-8, 8), randf_range(-8, 8), randf_range(-8, 8))
+	return debris
+
+
+# --- Rounded block mesh --------------------------------------------------------
+
+## Draws block chunks as one smooth surface. `chunk_cells` holds chunk-grid cells
+## (Vector3i keys, see chunk_grid_cell); chunk-grid cell g covers the box from
+## g * CHUNK_SIZE to (g + 1) * CHUNK_SIZE, shifted by `offset`.
+##
+## How the rounding works: each chunk is a cube whose faces are cut into a small
+## grid. Every grid point is pulled onto a rounded box: clamp it into an inner box
+## (BLOCK_ROUNDING smaller on each side), then go BLOCK_ROUNDING out from there.
+## Towards a neighbouring chunk the inner box isn't shrunk, so there's no rounding
+## there, and the face between the two isn't drawn at all: touching chunks join
+## up with no seam.
+static func build_block_mesh(chunk_cells: Dictionary, offset: Vector3) -> ArrayMesh:
+	var tool := SurfaceTool.new()
+	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var h := CHUNK_SIZE * 0.5
+	var r := BLOCK_ROUNDING
+	for g: Vector3i in chunk_cells:
+		var center := (Vector3(g) + Vector3.ONE * 0.5) * CHUNK_SIZE + offset
+		var low := Vector3.ZERO
+		var high := Vector3.ZERO
+		for axis in 3:
+			var step := Vector3i.ZERO
+			step[axis] = 1
+			low[axis] = -h if chunk_cells.has(g - step) else -h + r
+			high[axis] = h if chunk_cells.has(g + step) else h - r
+		for axis in 3:
+			for side: int in [-1, 1]:
+				var step := Vector3i.ZERO
+				step[axis] = side
+				if chunk_cells.has(g + step):
+					continue # Covered by a neighbour.
+				var u := (axis + 1) % 3
+				var v := (axis + 2) % 3
+				var us := _face_steps(low[u], high[u], h, r)
+				var vs := _face_steps(low[v], high[v], h, r)
+				for a in us.size() - 1:
+					for b in vs.size() - 1:
+						var corners: Array[Vector3] = []
+						for k in 4:
+							var p := Vector3.ZERO
+							p[axis] = side * h
+							p[u] = us[a + (1 if k == 1 or k == 2 else 0)]
+							p[v] = vs[b + (1 if k >= 2 else 0)]
+							corners.append(p)
+						var normals: Array[Vector3] = []
+						for k in 4:
+							var inner := corners[k].clamp(low, high)
+							normals.append((corners[k] - inner).normalized())
+							corners[k] = center + inner + normals[k] * r
+						_add_triangle(tool, corners, normals, [0, 1, 2])
+						_add_triangle(tool, corners, normals, [0, 2, 3])
+	return tool.commit()
+
+
+## A single 1 m block (for previews and part bins), centred on the origin.
+static func block_mesh_of_one() -> ArrayMesh:
+	var cells := {}
+	for i in 8:
+		cells[Vector3i(i & 1, (i >> 1) & 1, (i >> 2) & 1)] = true
+	return build_block_mesh(cells, -Vector3.ONE * CHUNK_SIZE)
+
+
+## A single rounded chunk centred on the origin (for debris).
+static func _chunk_mesh() -> ArrayMesh:
+	return build_block_mesh({Vector3i.ZERO: true}, -Vector3.ONE * CHUNK_SIZE * 0.5)
+
+
+## Where to cut one side of a chunk face, from -h to h: extra cuts near rounded
+## edges so they look smooth, none in the flat middle.
+static func _face_steps(low: float, high: float, h: float, r: float) -> PackedFloat32Array:
+	var steps := PackedFloat32Array([-h])
+	if low > -h:
+		steps.append_array([-h + r * 0.55, low])
+	if high < h:
+		steps.append_array([high, h - r * 0.55])
+	steps.append(h)
+	return steps
+
+
+## Adds a triangle facing the way its normals point. (Godot draws the side where
+## the corners go clockwise.)
+static func _add_triangle(tool: SurfaceTool, points: Array[Vector3], normals: Array[Vector3],
+		order: Array) -> void:
+	var a: int = order[0]
+	var b: int = order[1]
+	var c: int = order[2]
+	var facing := (points[b] - points[a]).cross(points[c] - points[a])
+	if facing.dot(normals[a] + normals[b] + normals[c]) > 0.0:
+		var swap := b
+		b = c
+		c = swap
+	for k: int in [a, b, c]:
+		tool.set_normal(normals[k])
+		tool.add_vertex(points[k])
+
+
+## A flat-shaded mesh of the convex shape around `points` (ramps and their chunks).
+## Brute force, but there are never more than 8 points.
+static func hull_mesh(points: PackedVector3Array) -> ArrayMesh:
+	var tool := SurfaceTool.new()
+	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var center := Vector3.ZERO
+	for point in points:
+		center += point / points.size()
+	var planes: Array[Plane] = []
+	var n := points.size()
+	for i in n:
+		for j in range(i + 1, n):
+			for k in range(j + 1, n):
+				var normal := (points[j] - points[i]).cross(points[k] - points[i])
+				if normal.length() < 0.0001:
+					continue
+				var plane := Plane(normal.normalized(), points[i])
+				if plane.is_point_over(center):
+					plane = -plane
+				var is_face := true
+				for point in points:
+					if plane.distance_to(point) > 0.001:
+						is_face = false
+						break
+				if not is_face:
+					continue
+				var seen := false
+				for other in planes:
+					if other.normal.dot(plane.normal) > 0.999 and absf(other.d - plane.d) < 0.001:
+						seen = true
+						break
+				if not seen:
+					planes.append(plane)
+	for plane in planes:
+		# The face's corners, sorted around its middle, then drawn as a fan.
+		var corners: Array[Vector3] = []
+		var middle := Vector3.ZERO
+		for point in points:
+			if absf(plane.distance_to(point)) < 0.001 and not corners.has(point):
+				corners.append(point)
+		for corner in corners:
+			middle += corner / corners.size()
+		var x_axis := (corners[0] - middle).normalized()
+		var y_axis := plane.normal.cross(x_axis)
+		corners.sort_custom(func(a: Vector3, b: Vector3) -> bool:
+			return atan2((a - middle).dot(y_axis), (a - middle).dot(x_axis)) \
+					< atan2((b - middle).dot(y_axis), (b - middle).dot(x_axis)))
+		var normals: Array[Vector3] = []
+		normals.resize(corners.size())
+		normals.fill(plane.normal)
+		for k in range(1, corners.size() - 1):
+			_add_triangle(tool, corners, normals, [0, k, k + 1])
+	return tool.commit()
+
+
 # --- Shape and mesh helpers --------------------------------------------------
 
 static func _shape(shape: Shape3D, placement: Transform3D) -> CollisionShape3D:
@@ -172,18 +449,48 @@ static func _ramp_points() -> PackedVector3Array:
 	])
 
 
-static func _ramp_shape() -> ConvexPolygonShape3D:
+## The corners of chunk i of a part: a cube, or for a ramp, the part of the
+## cube under the slope. (The slope's top is at height -z.)
+static func _chunk_points(type: int, i: int) -> PackedVector3Array:
+	var center := chunk_offset(i)
+	var h := CHUNK_SIZE * 0.5
+	var points := PackedVector3Array()
+	for x: float in [center.x - h, center.x + h]:
+		for z: float in [center.z - h, center.z + h]:
+			var bottom := center.y - h
+			var top := center.y + h
+			if type == Type.RAMP:
+				top = minf(top, -z)
+			points.append(Vector3(x, bottom, z))
+			if top > bottom + 0.001:
+				points.append(Vector3(x, top, z))
+	return points
+
+
+static func _convex_shape(points: PackedVector3Array) -> ConvexPolygonShape3D:
 	var shape := ConvexPolygonShape3D.new()
-	shape.points = _ramp_points()
+	shape.points = points
 	return shape
 
 
-## Godot's PrismMesh with its peak over the left edge is a wedge (sloping along X).
-static func _ramp_mesh() -> Mesh:
-	var mesh := PrismMesh.new()
-	mesh.size = Vector3.ONE * 0.98
-	mesh.left_to_right = 0.0
+static func _sphere_mesh(radius: float) -> SphereMesh:
+	var mesh := SphereMesh.new()
+	mesh.radius = radius
+	mesh.height = radius * 2.0
 	return mesh
+
+
+## Darker for each hit point lost.
+static func _battered_color(color: Color, missing: int) -> Color:
+	return color.darkened(0.15 * missing)
+
+
+## Knocked a bit crooked for each hit point lost (the same way on every machine).
+static func _batter(node: Node3D, missing: int, cell: Vector3i) -> void:
+	if missing == 0:
+		return
+	var wobble := Vector3(sin(cell.x * 3.1 + cell.z), cos(cell.y * 2.3 + cell.x), sin(cell.z * 1.7)).normalized()
+	node.rotate(wobble, 0.1 * missing)
 
 
 static func _box_mesh(size: Vector3) -> BoxMesh:

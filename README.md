@@ -27,7 +27,7 @@ Your Godot .NET build opens this project fine; GDScript works in both builds.
 - Parts must touch the bed or another part. The driver's spot and the dashboard stay free.
 - Wheels add grip and drive, and steer when they're on the front half. Boosters fire while the driver holds **Shift**.
 - You can build while the vehicle is moving.
-- Hard crashes knock off the parts on the side that hit, and they fly off as debris.
+- Hard crashes knock off the parts on the side that hit, and they fly off as debris. (Since week 3: chunks, see below.)
 
 **Week 2c: bean body and ragdoll (done)**
 - Players are goofy beans with googly eyes, arms and legs, all animated in code: walking, flailing in the air,
@@ -35,6 +35,16 @@ Your Godot .NET build opens this project fine; GDScript works in both builds.
 - When a player gets launched, the bean goes limp and flops about (a visual ragdoll). It gets back up after landing.
   Each screen simulates its own ragdoll, so it adds no network traffic.
 - Over-the-shoulder camera, so your own bean doesn't hide where you're aiming parts.
+
+**Smooth blocks and chipping (done)**
+- Blocks have rounded outside edges, and touching blocks blend into one smooth surface: the vehicle draws all its
+  blocks as a single mesh, rounded only where nothing is next to them.
+- Blocks are made of 8 chunks (0.5 m) and ramps of 6. Crashes knock off the chunks nearest the hit, more for harder
+  hits, leaving dents and holes. A part with less than 3 chunks (ramps: 2) left falls off whole.
+- Wheels and boosters have 4 hit points instead. They look darker and more crooked as they take hits, and fall off
+  when they run out.
+- Repair a damaged part by taking it off (right-click) and placing it again: placed parts are always whole.
+- Chipped parts weigh less. Debris is only for show: each machine throws its own.
 
 **Week 3: challenge area 1, "The Gap" (in progress)**
 - A canyon cuts across the map past the start line, with a jump ramp at its edge and a finish pad on the far side.
@@ -92,7 +102,8 @@ scenes/part_bin.tscn     A bin you grab parts from (set its part_type in the Ins
 scripts/main.gd          Menu wiring, the host spawns/removes players
 scripts/player.gd        Walking, driving, riding, camera, network sync   <- read this one first
 scripts/vehicle.gd       Vehicle simulation (host), snapshot playback (clients), building and crashes
-scripts/parts.gd         The parts catalog: grid, masses and colours, and how each part is built
+scripts/parts.gd         The parts catalog: grid, chunks, masses and colours, how each part is built,
+                         and the rounded block mesh
 scripts/part_bin.gd      Part bins
 scripts/bean_body.gd     The bean character: shapes, procedural animation, visual ragdoll
 scripts/challenge_area.gd  A challenge area: start line, finish zone, timer, "everyone on board" check
