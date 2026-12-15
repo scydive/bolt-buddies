@@ -1,0 +1,398 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/level.gd" id="1_level"]
+[ext_resource type="Script" path="res://scripts/route_piece.gd" id="2_piece"]
+[ext_resource type="Script" path="res://scripts/part_crate.gd" id="3_crate"]
+[ext_resource type="Script" path="res://scripts/loot_manager.gd" id="4_lootmgr"]
+[ext_resource type="Script" path="res://scripts/loot.gd" id="5_loot"]
+[ext_resource type="Script" path="res://scripts/route_terrain.gd" id="6_terrain"]
+[ext_resource type="Script" path="res://scripts/scatter.gd" id="7_scatter"]
+
+[sub_resource type="Curve3D" id="Curve3D_route"]
+bake_interval = 2.0
+_data = {
+"points": PackedVector3Array(0, 0, 0, 0, 0, 0, 0, 0, 60, 0, 0, 3.333, 0, 0, -3.333, 0, 0, 50, 0, 0, 3.333, 0, 0, -3.333, 0, 0, 40, 0, 0, 3.333, 0, 0, -3.333, 0, 0, 30, 0, 0, 3.333, 0, 0, -3.333, 0, 0, 20, 0, 0, 3.333, 0, 0, -3.333, 0, 0, 10, 0, 0, 3.333, 0, 0, -3.333, 0, 0, 0, 0, 0, 3.333, 0, 0, -3.333, 0, 0, -10, 0, 0, 3.333, 0, 0, -3.333, 0, 0, -20, 0, 0, 3.333, 0, 0, -3.333, 0, 0, -30, 0, 0, 3.333, 0, 0, -3.333, 0, 0, -40, 0, 0, 3.333, 0, 0, -3.333, 0, 0, -50, 0, 0, 3.333, 0, 0, -3.333, 0, 0, -60, 0, 0, 3.333, 0, 0, -3.333, 0, 0, -70, 0, 0, 3.333, 0, 0, -3.333, 0, 0, -80, 0, 0, 3.333, 0, 0, -3.333, 0, 0, -90, 0, 0, 3.333, 0, 0, -3.333, 0, 0, -100, 0, 0, 3.333, 0, 0, -3.333, 0, 0, -110, 0, 0, 3.333, 0, 0, -3.333, 0, 0, -120, 0, 0, 3.333, 0, 0, -3.333, 0, 0, -130, 0, 0, 3.333, 0, 0, -3.333, 0, 0, -140, 0, 0, 3.333, 0, 0, -3.333, 0, 0, -150, 0, 0, 3.333, 0, 0, -3.333, 0, 0, -160, -0.082, 0, 3.331, 0.082, 0, -3.331, 0, 0, -170, -0.326, 0, 3.313, 0.326, 0, -3.313, 0.491, 0, -179.988, -0.65, 0, 3.265, 0.65, 0, -3.265, 1.958, 0, -189.88, -0.966, 0, 3.186, 0.966, 0, -3.186, 4.388, 0, -199.58, -1.274, 0, 3.076, 1.274, 0, -3.076, 7.757, 0, -208.995, -1.569, 0, 2.936, 1.569, 0, -2.936, 12.032, 0, -218.035, -1.85, 0, 2.768, 1.85, 0, -2.768, 17.173, 0, -226.613, -2.112, 0, 2.574, 2.112, 0, -2.574, 23.13, 0, -234.645, -2.298, 0, 2.413, 2.298, 0, -2.413, 29.846, 0, -242.054, -2.357, 0, 2.357, 2.357, 0, -2.357, 36.917, 0, -249.125, -2.357, 0, 2.357, 2.357, 0, -2.357, 43.988, 0, -256.196, -2.357, 0, 2.357, 2.357, 0, -2.357, 51.059, 0, -263.267, -2.357, 0, 2.357, 2.357, 0, -2.357, 58.13, 0, -270.339, -2.357, 0, 2.357, 2.357, 0, -2.357, 65.201, 0, -277.41, -2.357, -0.092, 2.357, 2.357, 0.092, -2.357, 72.272, 0, -284.481, -2.357, -0.33, 2.357, 2.357, 0.33, -2.357, 79.343, 0.554, -291.552, -2.357, -0.564, 2.357, 2.357, 0.564, -2.357, 86.414, 1.983, -298.623, -2.357, -0.68, 2.357, 2.357, 0.68, -2.357, 93.485, 3.936, -305.694, -2.357, -0.68, 2.357, 2.357, 0.68, -2.357, 100.557, 6.064, -312.765, -2.357, -0.564, 2.357, 2.357, 0.564, -2.357, 107.628, 8.017, -319.836, -2.357, -0.33, 2.357, 2.357, 0.33, -2.357, 114.699, 9.446, -326.907, -2.357, -0.092, 2.357, 2.357, 0.092, -2.357, 121.77, 10, -333.978, -2.357, 0, 2.357, 2.357, 0, -2.357, 128.841, 10, -341.049, -2.357, 0.092, 2.357, 2.357, -0.092, -2.357, 135.912, 10, -348.12, -2.357, 0.33, 2.357, 2.357, -0.33, -2.357, 142.983, 9.446, -355.191, -2.357, 0.564, 2.357, 2.357, -0.564, -2.357, 150.054, 8.017, -362.262, -2.357, 0.68, 2.357, 2.357, -0.68, -2.357, 157.125, 6.064, -369.333, -2.357, 0.68, 2.357, 2.357, -0.68, -2.357, 164.196, 3.936, -376.405, -2.357, 0.564, 2.357, 2.357, -0.564, -2.357, 171.267, 1.983, -383.476, -2.357, 0.33, 2.357, 2.357, -0.33, -2.357, 178.338, 0.554, -390.547, -2.294, 0.092, 2.417, 2.294, -0.092, -2.417, 185.409, 0, -397.618, -2.095, 0, 2.587, 2.095, 0, -2.587, 192.101, 0, -405.049, -1.813, 0, 2.792, 1.813, 0, -2.792, 197.978, 0, -413.139, -1.511, 0, 2.966, 1.511, 0, -2.966, 202.978, 0, -421.8, -1.193, 0, 3.108, 1.193, 0, -3.108, 207.046, 0, -430.935, -0.862, 0, 3.215, 0.862, 0, -3.215, 210.136, 0, -440.446, -0.521, 0, 3.288, 0.521, 0, -3.288, 212.215, 0, -450.227, -0.174, 0, 3.324, 0.174, 0, -3.324, 213.26, 0, -460.172, 0.174, 0, 3.324, -0.174, 0, -3.324, 213.26, 0, -470.172, 0.521, 0, 3.288, -0.521, 0, -3.288, 212.215, 0, -480.118, 0.778, 0, 3.24, -0.778, 0, -3.24, 210.136, 0, -489.899, 0.863, 0, 3.22, -0.863, 0, -3.22, 207.548, 0, -499.558, 0.863, 0, 3.22, -0.863, 0, -3.22, 204.96, 0, -509.218, 0.863, 0, 3.22, -0.863, 0, -3.22, 202.371, 0, -518.877, 0.863, 0, 3.22, -0.863, 0, -3.22, 199.783, 0, -528.536, 0.863, 0, 3.22, -0.863, 0, -3.22, 197.195, 0, -538.195, 0.863, 0, 3.22, -0.863, 0, -3.22, 194.607, 0, -547.855, 0.863, 0, 3.22, -0.863, 0, -3.22, 192.019, 0, -557.514, 0.863, 0, 3.22, -0.863, 0, -3.22, 189.431, 0, -567.173, 0.863, 0, 3.22, -0.863, 0, -3.22, 186.842, 0, -576.832, 0.863, 0, 3.22, -0.863, 0, -3.22, 184.254, 0, -586.492, 0.863, 0, 3.22, -0.863, 0, -3.22, 181.666, 0, -596.151, 0.863, 0, 3.22, -0.863, 0, -3.22, 179.078, 0, -605.81, 0.863, 0, 3.22, -0.863, 0, -3.22, 176.49, 0, -615.469, 0.81, 0, 3.233, -0.81, 0, -3.233, 173.901, 0, -625.129, 0.65, 0, 3.268, -0.65, 0, -3.268, 171.631, 0, -634.867, 0.435, 0, 3.303, -0.435, 0, -3.303, 170.002, 0, -644.734, 0.218, 0, 3.324, -0.218, 0, -3.324, 169.021, 0, -654.686, 0, 0, 3.332, 0, 0, -3.332, 168.694, 0, -664.68, -0.218, 0, 3.324, 0.218, 0, -3.324, 169.021, 0, -674.675, -0.435, 0, 3.303, 0.435, 0, -3.303, 170.002, 0, -684.627, -0.65, 0, 3.268, 0.65, 0, -3.268, 171.631, 0, -694.493, -0.81, 0, 3.233, 0.81, 0, -3.233, 173.901, 0, -704.232, -0.863, 0, 3.22, 0.863, 0, -3.22, 176.49, 0, -713.891, -0.863, 0, 3.22, 0.863, 0, -3.22, 179.078, 0, -723.551, -0.863, 0, 3.22, 0.863, 0, -3.22, 181.666, 0, -733.21, -0.863, 0, 3.22, 0.863, 0, -3.22, 184.254, 0, -742.869, -0.863, 0, 3.22, 0.863, 0, -3.22, 186.842, 0, -752.528, -0.863, 0, 3.22, 0.863, 0, -3.22, 189.431, 0, -762.188, -0.863, 0, 3.22, 0.863, 0, -3.22, 192.019, 0, -771.847, -0.863, 0, 3.22, 0.863, 0, -3.22, 194.607, 0, -781.506, -0.863, 0, 3.22, 0.863, 0, -3.22, 197.195, 0, -791.165, -0.863, 0, 3.22, 0.863, 0, -3.22, 199.783, 0, -800.825, -0.863, 0, 3.22, 0.863, 0, -3.22, 202.371, 0, -810.484, -0.863, 0, 3.22, 0.863, 0, -3.22, 204.96, 0, -820.143, -0.863, 0, 3.22, 0.863, 0, -3.22, 207.548, 0, -829.802, -0.863, 0, 3.22, 0.863, 0, -3.22, 210.136, 0, -839.462, -0.792, 0, 3.237, 0.792, 0, -3.237, 212.724, 0, -849.121, -0.578, 0, 3.28, 0.578, 0, -3.28, 214.889, 0, -858.884, -0.29, 0, 3.317, 0.29, 0, -3.317, 216.194, 0, -868.798, 0, 0, 3.33, 0, 0, -3.33, 216.63, 0, -878.789, 0.29, 0, 3.317, -0.29, 0, -3.317, 216.194, 0, -888.779, 0.578, 0, 3.28, -0.578, 0, -3.28, 214.889, 0, -898.694, 0.862, 0, 3.217, -0.862, 0, -3.217, 212.724, 0, -908.457, 1.139, 0, 3.129, -1.139, 0, -3.129, 209.717, 0, -917.994, 1.342, 0, 3.05, -1.342, 0, -3.05, 205.89, 0, -927.233, 1.409, 0, 3.021, -1.409, 0, -3.021, 201.664, 0, -936.296, 1.409, 0, 3.021, -1.409, 0, -3.021, 197.438, 0, -945.359, 1.409, 0, 3.021, -1.409, 0, -3.021, 193.212, 0, -954.422, 1.409, 0, 3.021, -1.409, 0, -3.021, 188.986, 0, -963.485, 1.409, 0, 3.021, -1.409, 0, -3.021, 184.759, 0, -972.548, 1.409, 0, 3.021, -1.409, 0, -3.021, 180.533, 0, -981.611, 1.409, 0, 3.021, -1.409, 0, -3.021, 176.307, 0, -990.674, 1.409, 0, 3.021, -1.409, 0, -3.021, 172.081, 0, -999.737, 1.409, 0, 3.021, -1.409, 0, -3.021, 167.855, 0, -1008.8, 1.409, 0, 3.021, -1.409, 0, -3.021, 163.629, 0, -1017.863, 1.409, 0, 3.021, -1.409, 0, -3.021, 159.402, 0, -1026.926, 1.342, 0, 3.05, -1.342, 0, -3.05, 155.176, 0, -1035.99, 1.139, 0, 3.129, -1.139, 0, -3.129, 151.349, 0, -1045.228, 0.862, 0, 3.217, -0.862, 0, -3.217, 148.342, 0, -1054.766, 0.578, 0, 3.28, -0.578, 0, -3.28, 146.178, 0, -1064.529, 0.29, 0, 3.317, -0.29, 0, -3.317, 144.873, 0, -1074.443, 0, 0, 3.33, 0, 0, -3.33, 144.436, 0, -1084.433, -0.218, 0, 3.325, 0.218, 0, -3.325, 144.873, 0, -1094.424, -0.291, 0, 3.321, 0.291, 0, -3.321, 145.744, 0, -1104.386, -0.291, 0, 3.321, 0.291, 0, -3.321, 146.616, 0, -1114.348, -0.291, 0, 3.321, 0.291, 0, -3.321, 147.487, 0, -1124.31, -0.291, 0, 3.321, 0.291, 0, -3.321, 148.359, 0, -1134.272, -0.291, 0, 3.321, 0.291, 0, -3.321, 149.23, 0, -1144.234, -0.291, 0, 3.321, 0.291, 0, -3.321, 150.102, 0, -1154.196, -0.291, 0, 3.321, 0.291, 0, -3.321, 150.973, 0, -1164.158, -0.291, 0, 3.321, 0.291, 0, -3.321, 151.845, 0, -1174.119, -0.291, 0, 3.321, 0.291, 0, -3.321, 152.717, 0, -1184.081, -0.291, 0, 3.321, 0.291, 0, -3.321, 153.588, 0, -1194.043, -0.291, 0, 3.321, 0.291, 0, -3.321, 154.46, 0, -1204.005, -0.291, 0, 3.321, 0.291, 0, -3.321, 155.331, 0, -1213.967, -0.291, 0, 3.321, 0.291, 0, -3.321, 156.203, 0, -1223.929, 0, 0, 0, 0, 0, 0, 157.074, 0, -1233.891),
+"tilts": PackedFloat32Array(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+}
+point_count = 141
+
+[sub_resource type="BoxMesh" id="BoxMesh_line"]
+size = Vector3(16, 0.04, 1)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_line"]
+albedo_color = Color(0.95, 0.95, 0.95, 1)
+
+[sub_resource type="BoxMesh" id="BoxMesh_pad"]
+size = Vector3(12, 0.06, 12)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_pad"]
+albedo_color = Color(1, 0.85, 0.2, 1)
+emission_enabled = true
+emission = Color(1, 0.75, 0.1, 1)
+emission_energy_multiplier = 0.4
+
+[sub_resource type="BoxMesh" id="BoxMesh_post"]
+size = Vector3(0.5, 5, 0.5)
+
+[sub_resource type="BoxMesh" id="BoxMesh_bar"]
+size = Vector3(13.5, 0.6, 0.5)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_post"]
+albedo_color = Color(0.9, 0.2, 0.25, 1)
+
+[node name="Level1" type="Node3D"]
+script = ExtResource("1_level")
+level_name = "Meadow Run"
+hint = "Too slow for The Gap? Put a Booster on the back and hold Shift. Big wheels roll over rocks."
+
+[node name="Route" type="Path3D" parent="."]
+curve = SubResource("Curve3D_route")
+
+[node name="Terrain" type="Node3D" parent="."]
+script = ExtResource("6_terrain")
+
+[node name="Scatter" type="Node3D" parent="."]
+script = ExtResource("7_scatter")
+
+[node name="StartLine" type="Node3D" parent="."]
+script = ExtResource("2_piece")
+distance = 40
+
+[node name="Stripe" type="MeshInstance3D" parent="StartLine"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.02, 0)
+mesh = SubResource("BoxMesh_line")
+surface_material_override/0 = SubResource("StandardMaterial3D_line")
+
+[node name="Sign" type="Label3D" parent="StartLine"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 6, 0)
+billboard = 1
+modulate = Color(1, 0.95, 0.6, 1)
+pixel_size = 0.015
+text = "MEADOW RUN"
+font_size = 160
+outline_size = 32
+
+[node name="StartSpot" type="Node3D" parent="."]
+script = ExtResource("2_piece")
+distance = 8
+yaw = 180
+height = 1
+
+[node name="Obstacles" type="Node3D" parent="."]
+
+[node name="Logs" type="Node3D" parent="Obstacles"]
+script = ExtResource("2_piece")
+distance = 150
+kind = 2
+length = 50
+count = 6
+
+[node name="TheGap" type="Node3D" parent="Obstacles"]
+script = ExtResource("2_piece")
+distance = 700
+kind = 1
+length = 20
+canyon_width = 240
+
+[node name="RockGarden" type="Node3D" parent="Obstacles"]
+script = ExtResource("2_piece")
+distance = 870
+kind = 3
+length = 90
+count = 46
+rock_seed = 3
+
+[node name="Bridge" type="Node3D" parent="Obstacles"]
+script = ExtResource("2_piece")
+distance = 1120
+kind = 4
+length = 16
+canyon_width = 240
+
+[node name="Ditch" type="Node3D" parent="Obstacles"]
+script = ExtResource("2_piece")
+distance = 1300
+kind = 1
+length = 12
+canyon_width = 240
+
+[node name="Checkpoints" type="Node3D" parent="."]
+
+[node name="Gate1" type="Node3D" parent="Checkpoints"]
+script = ExtResource("2_piece")
+distance = 255
+
+[node name="Gate2" type="Node3D" parent="Checkpoints"]
+script = ExtResource("2_piece")
+distance = 745
+
+[node name="Gate3" type="Node3D" parent="Checkpoints"]
+script = ExtResource("2_piece")
+distance = 1030
+
+[node name="Supplies" type="Node3D" parent="."]
+
+[node name="Spares1" type="Node3D" parent="Supplies"]
+script = ExtResource("2_piece")
+distance = 263
+snap_to_ground = true
+side = 13
+
+[node name="Crate" type="StaticBody3D" parent="Supplies/Spares1"]
+script = ExtResource("3_crate")
+contents = PackedInt32Array(0, 0, 0, 1, 1, 4, 4)
+
+[node name="Toolbox1" type="Node3D" parent="Supplies"]
+script = ExtResource("2_piece")
+distance = 263
+snap_to_ground = true
+side = 16
+
+[node name="Crate" type="StaticBody3D" parent="Supplies/Toolbox1"]
+script = ExtResource("3_crate")
+repairs = 2
+
+[node name="Spares2" type="Node3D" parent="Supplies"]
+script = ExtResource("2_piece")
+distance = 753
+snap_to_ground = true
+side = 13
+
+[node name="Crate" type="StaticBody3D" parent="Supplies/Spares2"]
+script = ExtResource("3_crate")
+contents = PackedInt32Array(0, 0, 2, 3, 5, 5)
+
+[node name="Toolbox2" type="Node3D" parent="Supplies"]
+script = ExtResource("2_piece")
+distance = 753
+snap_to_ground = true
+side = 16
+
+[node name="Crate" type="StaticBody3D" parent="Supplies/Toolbox2"]
+script = ExtResource("3_crate")
+repairs = 2
+
+[node name="Spares3" type="Node3D" parent="Supplies"]
+script = ExtResource("2_piece")
+distance = 1038
+snap_to_ground = true
+side = 13
+
+[node name="Crate" type="StaticBody3D" parent="Supplies/Spares3"]
+script = ExtResource("3_crate")
+contents = PackedInt32Array(0, 0, 1, 1, 5, 5, 4)
+
+[node name="Toolbox3" type="Node3D" parent="Supplies"]
+script = ExtResource("2_piece")
+distance = 1038
+snap_to_ground = true
+side = 16
+
+[node name="Crate" type="StaticBody3D" parent="Supplies/Toolbox3"]
+script = ExtResource("3_crate")
+repairs = 1
+
+[node name="Loot" type="Node3D" parent="."]
+script = ExtResource("4_lootmgr")
+
+[node name="GoldBar1" type="RigidBody3D" parent="Loot"]
+script = ExtResource("5_loot")
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -3, 0.3, 61)
+kind = 0
+
+[node name="GoldBar2" type="RigidBody3D" parent="Loot"]
+script = ExtResource("5_loot")
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -3.6, 0.3, 60)
+kind = 0
+
+[node name="Crate1" type="RigidBody3D" parent="Loot"]
+script = ExtResource("5_loot")
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 3.5, 0.5, 60)
+kind = 1
+
+[node name="AtGoldBar4" type="Node3D" parent="Loot"]
+script = ExtResource("2_piece")
+distance = 120
+side = -6
+snap_to_ground = true
+
+[node name="GoldBar4" type="RigidBody3D" parent="Loot/AtGoldBar4"]
+script = ExtResource("5_loot")
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.3, 0)
+kind = 0
+
+[node name="AtCrate3" type="Node3D" parent="Loot"]
+script = ExtResource("2_piece")
+distance = 230
+side = 7
+snap_to_ground = true
+
+[node name="Crate3" type="RigidBody3D" parent="Loot/AtCrate3"]
+script = ExtResource("5_loot")
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.5, 0)
+kind = 1
+
+[node name="AtGem2" type="Node3D" parent="Loot"]
+script = ExtResource("2_piece")
+distance = 300
+side = 34
+snap_to_ground = true
+
+[node name="Gem2" type="RigidBody3D" parent="Loot/AtGem2"]
+script = ExtResource("5_loot")
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.5, 0)
+kind = 2
+
+[node name="AtGoldBar5" type="Node3D" parent="Loot"]
+script = ExtResource("2_piece")
+distance = 450
+side = -5
+snap_to_ground = true
+
+[node name="GoldBar5" type="RigidBody3D" parent="Loot/AtGoldBar5"]
+script = ExtResource("5_loot")
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.3, 0)
+kind = 0
+
+[node name="AtGem3" type="Node3D" parent="Loot"]
+script = ExtResource("2_piece")
+distance = 485
+side = -40
+snap_to_ground = true
+
+[node name="Gem3" type="RigidBody3D" parent="Loot/AtGem3"]
+script = ExtResource("5_loot")
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.5, 0)
+kind = 2
+
+[node name="AtCrate4" type="Node3D" parent="Loot"]
+script = ExtResource("2_piece")
+distance = 600
+side = 6
+snap_to_ground = true
+
+[node name="Crate4" type="RigidBody3D" parent="Loot/AtCrate4"]
+script = ExtResource("5_loot")
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.5, 0)
+kind = 1
+
+[node name="AtGoldBar6" type="Node3D" parent="Loot"]
+script = ExtResource("2_piece")
+distance = 740
+side = -8
+snap_to_ground = true
+
+[node name="GoldBar6" type="RigidBody3D" parent="Loot/AtGoldBar6"]
+script = ExtResource("5_loot")
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.3, 0)
+kind = 0
+
+[node name="AtGem4" type="Node3D" parent="Loot"]
+script = ExtResource("2_piece")
+distance = 820
+side = 30
+snap_to_ground = true
+
+[node name="Gem4" type="RigidBody3D" parent="Loot/AtGem4"]
+script = ExtResource("5_loot")
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.5, 0)
+kind = 2
+
+[node name="AtGoldBar7" type="Node3D" parent="Loot"]
+script = ExtResource("2_piece")
+distance = 905
+side = 4
+snap_to_ground = true
+
+[node name="GoldBar7" type="RigidBody3D" parent="Loot/AtGoldBar7"]
+script = ExtResource("5_loot")
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.3, 0)
+kind = 0
+
+[node name="AtCrate5" type="Node3D" parent="Loot"]
+script = ExtResource("2_piece")
+distance = 985
+side = -6
+snap_to_ground = true
+
+[node name="Crate5" type="RigidBody3D" parent="Loot/AtCrate5"]
+script = ExtResource("5_loot")
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.5, 0)
+kind = 1
+
+[node name="AtGoldBar8" type="Node3D" parent="Loot"]
+script = ExtResource("2_piece")
+distance = 1060
+side = 9
+snap_to_ground = true
+
+[node name="GoldBar8" type="RigidBody3D" parent="Loot/AtGoldBar8"]
+script = ExtResource("5_loot")
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.3, 0)
+kind = 0
+
+[node name="AtGem5" type="Node3D" parent="Loot"]
+script = ExtResource("2_piece")
+distance = 1165
+side = -30
+snap_to_ground = true
+
+[node name="Gem5" type="RigidBody3D" parent="Loot/AtGem5"]
+script = ExtResource("5_loot")
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.5, 0)
+kind = 2
+
+[node name="AtCrate6" type="Node3D" parent="Loot"]
+script = ExtResource("2_piece")
+distance = 1250
+side = 5
+snap_to_ground = true
+
+[node name="Crate6" type="RigidBody3D" parent="Loot/AtCrate6"]
+script = ExtResource("5_loot")
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.5, 0)
+kind = 1
+
+[node name="AtGoldBar9" type="Node3D" parent="Loot"]
+script = ExtResource("2_piece")
+distance = 1340
+side = -5
+snap_to_ground = true
+
+[node name="GoldBar9" type="RigidBody3D" parent="Loot/AtGoldBar9"]
+script = ExtResource("5_loot")
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.3, 0)
+kind = 0
+
+[node name="Finish" type="Node3D" parent="."]
+script = ExtResource("2_piece")
+distance = 1375
+
+[node name="Pad" type="MeshInstance3D" parent="Finish"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.03, 0)
+mesh = SubResource("BoxMesh_pad")
+surface_material_override/0 = SubResource("StandardMaterial3D_pad")
+
+[node name="PostLeft" type="MeshInstance3D" parent="Finish"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -6.5, 2.5, 6)
+mesh = SubResource("BoxMesh_post")
+surface_material_override/0 = SubResource("StandardMaterial3D_post")
+
+[node name="PostRight" type="MeshInstance3D" parent="Finish"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 6.5, 2.5, 6)
+mesh = SubResource("BoxMesh_post")
+surface_material_override/0 = SubResource("StandardMaterial3D_post")
+
+[node name="Bar" type="MeshInstance3D" parent="Finish"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 5, 6)
+mesh = SubResource("BoxMesh_bar")
+surface_material_override/0 = SubResource("StandardMaterial3D_post")
+
+[node name="Label" type="Label3D" parent="Finish"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 7, 6)
+billboard = 1
+modulate = Color(1, 0.95, 0.6, 1)
+pixel_size = 0.012
+text = "FINISH"
+font_size = 140
+outline_size = 28

@@ -1,5 +1,11 @@
 extends Node3D
-## The main scene: the test world, the menu, and player spawning.
+## The main scene: the garage, the menu, loading the level, and player spawning.
+##
+## The garage (part bins, the vehicle, where everyone spawns) is always here.
+## The level is a separate scene (see LEVELS) that the host picks in the menu.
+## It's added as "Level", with its far end pointing away from the garage
+## (-Z): every level's start connects to the garage's edge at z = LEVEL_OFFSET.
+## Joining players load whatever the host is playing.
 ##
 ## The host spawns one Player node per connected peer under $Players.
 ## The MultiplayerSpawner copies those nodes to every other machine
@@ -9,8 +15,19 @@ extends Node3D
 ##   --host             host right away
 ##   --join <address>   join right away (e.g. --join 127.0.0.1)
 ##   --name <name>      player name
+##   --level <id>       which level to host (see LEVELS), e.g. --level test
 
 const PLAYER_SCENE := preload("res://scenes/player.tscn")
+## The levels, in menu order. The first one is the default.
+const LEVELS: Array[Dictionary] = [
+	{id = "meadow", name = "Level 1: Meadow Run", scene = "res://scenes/level_1.tscn"},
+	{id = "test", name = "Test Route", scene = "res://scenes/test_route.tscn"},
+]
+## Where levels are put, so their start (local z = 0) is at the garage's edge.
+const LEVEL_OFFSET := Vector3(0, 0, -70)
+
+## Which of LEVELS is loaded, or -1.
+var level_index := -1
 
 @onready var players: Node3D = $Players
 @onready var menu: Control = $UI/Menu
@@ -25,6 +42,13 @@ var _results: ResultsScreen
 func _ready() -> void:
 	menu.host_pressed.connect(_host)
 	menu.join_pressed.connect(_join)
+	var names: Array[String] = []
+	for info in LEVELS:
+		names.append(info.name)
+	menu.set_levels(names)
+	# First: tell a joining player which level to load, before anything in the
+	# level sends them messages.
+	Network.player_joined.connect(_send_level)
 	Network.player_joined.connect(_spawn_player)
 	Network.player_left.connect(_remove_player)
 	Network.connection_succeeded.connect(_on_connection_succeeded)
@@ -39,12 +63,9 @@ func _ready() -> void:
 	_results = ResultsScreen.new()
 	$UI.add_child(_results)
 	$UI.move_child(_results, menu.get_index()) # Under the menu.
-	var level := _level()
-	if level:
-		level.announced.connect(_show_banner)
-		level.finished.connect(_on_level_finished)
-		level.restarted.connect(_results.hide)
-		_results.drive_again_pressed.connect(level.restart)
+	_results.drive_again_pressed.connect(func() -> void:
+		if _level():
+			_level().restart())
 	_handle_command_line()
 
 
@@ -65,6 +86,7 @@ func _host(port: int) -> void:
 	if err != OK:
 		menu.set_status("Could not host on port %d: %s" % [port, error_string(err)])
 		return
+	_load_level(menu.level_index())
 	_enter_game()
 	_spawn_player(multiplayer.get_unique_id())
 
@@ -111,6 +133,42 @@ func _level() -> Level:
 	return get_tree().get_first_node_in_group("levels") as Level
 
 
+func _load_level(index: int) -> void:
+	if index == level_index or index < 0 or index >= LEVELS.size():
+		return
+	var old := get_node_or_null("Level")
+	if old:
+		remove_child(old)
+		old.queue_free()
+	var level := (load(LEVELS[index].scene) as PackedScene).instantiate() as Level
+	level.name = "Level" # Same path on every machine, for messages.
+	level.position = LEVEL_OFFSET
+	add_child(level)
+	level_index = index
+	level.announced.connect(_show_banner)
+	level.finished.connect(_on_level_finished)
+	level.restarted.connect(_results.hide)
+	print("[%s] loaded %s" % ["host" if multiplayer.is_server() else "client", LEVELS[index].name])
+
+
+## Host: a player joined; tell them which level we're playing.
+func _send_level(peer_id: int) -> void:
+	if multiplayer.is_server() and peer_id != multiplayer.get_unique_id():
+		_rpc_load_level.rpc_id(peer_id, level_index)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_load_level(index: int) -> void:
+	_load_level(index)
+	_rpc_level_loaded.rpc_id(1)
+
+
+## Host: this player has the level now, so it may get the level's fast updates.
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_level_loaded() -> void:
+	Network.peers_with_level[multiplayer.get_remote_sender_id()] = true
+
+
 func _show_banner(text: String, seconds: float) -> void:
 	banner.text = text
 	_banner_left = seconds
@@ -148,6 +206,11 @@ func _handle_command_line() -> void:
 	var name_index := args.find("--name")
 	if name_index != -1 and name_index + 1 < args.size():
 		Network.player_name = args[name_index + 1]
+	var level_arg := args.find("--level")
+	if level_arg != -1 and level_arg + 1 < args.size():
+		for i in LEVELS.size():
+			if LEVELS[i].id == args[level_arg + 1]:
+				menu.select_level(i)
 	if "--host" in args:
 		_host(Network.DEFAULT_PORT)
 	var join_index := args.find("--join")

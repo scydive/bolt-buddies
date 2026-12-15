@@ -403,7 +403,7 @@ func _handle_vehicle_keys() -> void:
 
 
 func _loot_manager() -> LootManager:
-	return get_tree().current_scene.get_node_or_null("Loot") as LootManager
+	return LootManager.find(get_tree())
 
 
 func _carried_loot() -> Loot:

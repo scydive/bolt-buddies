@@ -113,6 +113,29 @@ Your Godot .NET build opens this project fine; GDScript works in both builds.
   Parts that broke off completely don't come back: replace them from a crate.
 - **Drive again** fills every crate and toolbox up again. Late joiners see what's left.
 
+**Level 1: Meadow Run (done)**
+- Levels are separate scenes, loaded at the garage's edge. Pick one in the menu's **Level** list when hosting (or
+  start with `-- --host --level meadow`, or `--level test` for the old test route). Joining players load whatever the
+  host is playing, late joiners too.
+- Meadow Run is about 1.4 km of dirt road through rolling hills, trees and flowers: a field of logs, checkpoint 1,
+  a hill climb, **The Gap** (a 20 m canyon jump), checkpoint 2, a rock garden, checkpoint 3, a narrow plank bridge
+  over a gorge, a 12 m ditch jump, then the finish. 17 pieces of loot, the gems up the slopes off the road.
+- The road sits in a shallow valley, so it's easy to stay on, but you can go exploring. The jump ramps are wedges
+  that start flush with the road: no lip to crash into at speed.
+- Big wheels roll over the rock garden; small ones get stuck now and then (back up, or press **T**). A toolbox
+  after each checkpoint fixes what the rocks chip off.
+
+**How levels are made**
+- A level has a **Route** (a Path3D: the road's middle line, its height included), a **Terrain** (RouteTerrain)
+  that makes hills, the road and canyons around the route when the level loads, and a **Scatter** that plants trees,
+  bushes and flowers. All of it comes from the route and a few numbers, so every machine makes the same world and
+  nothing is sent over the network.
+- Everything on the route is a **RoutePiece**: you give it a distance along the route (and how far to the side)
+  instead of a position. Its kind makes it a GAP (canyon + ramp), LOGS, ROCKS, BRIDGE, or just a MARKER that holds
+  children in place (checkpoint gates, crates, loot, start line, finish). Canyon pieces dig into the terrain.
+- In the editor: move the route's points, then tick **Rebuild** on Terrain and Scatter. Change a piece's
+  **Distance** and it slides along the road.
+
 ## Controls
 
 | Key | Action |
@@ -172,6 +195,11 @@ scripts/effects.gd       Particle effects: sparks, puffs, dust, booster trail, s
 scripts/level.gd         A level: start line, checkpoints, finish, clock, regroup, results ("everyone on board")
 scripts/results_screen.gd  The results panel shown at the finish
 scenes/test_route.tscn   The test route: two jumps, two checkpoints, logs, finish pad
+scenes/level_1.tscn      Level 1: Meadow Run
+scripts/route_terrain.gd Terrain built around a level's route: road, hills, mountains, canyons
+scripts/route_piece.gd   Things placed by distance along the route: obstacles, gates, crates, loot
+scripts/scatter.gd       Trees, bushes and flowers on the terrain
+shaders/terrain.gdshader The terrain's look
 scripts/menu.gd          Menu UI
 shaders/grid_ground.gdshader  Checkerboard ground
 ```
@@ -207,5 +235,4 @@ shaders/grid_ground.gdshader  Checkerboard ground
 
 ## Next up
 
-1. **Level 1:** a terrain generator plus modular obstacle pieces, for a long meadow route (with The Gap in it).
-2. Levels 2 and 3 if there's time.
+1. Levels 2 and 3 (new environments from the same pieces, plus a few new obstacles), with a "Next level" button.

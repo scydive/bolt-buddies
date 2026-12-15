@@ -3,6 +3,8 @@
 [ext_resource type="Script" path="res://scripts/level.gd" id="1_area"]
 [ext_resource type="Shader" path="res://shaders/grid_ground.gdshader" id="2_ground"]
 [ext_resource type="Script" path="res://scripts/part_crate.gd" id="3_crate"]
+[ext_resource type="Script" path="res://scripts/loot_manager.gd" id="4_lootmgr"]
+[ext_resource type="Script" path="res://scripts/loot.gd" id="5_loot"]
 
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_ground"]
 shader = ExtResource("2_ground")
@@ -183,6 +185,54 @@ contents = PackedInt32Array(0, 0, 2, 3, 5, 5)
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 12, 0, -132)
 script = ExtResource("3_crate")
 repairs = 1
+
+[node name="Loot" type="Node3D" parent="."]
+script = ExtResource("4_lootmgr")
+
+[node name="GoldBar1" type="RigidBody3D" parent="Loot"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -3, 0.3, 61)
+script = ExtResource("5_loot")
+kind = 0
+
+[node name="GoldBar2" type="RigidBody3D" parent="Loot"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -3.6, 0.3, 60)
+script = ExtResource("5_loot")
+kind = 0
+
+[node name="Crate1" type="RigidBody3D" parent="Loot"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 3.5, 0.5, 60)
+script = ExtResource("5_loot")
+kind = 1
+
+[node name="GoldBar3" type="RigidBody3D" parent="Loot"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -6, 0.3, -30)
+script = ExtResource("5_loot")
+kind = 0
+
+[node name="Crate2" type="RigidBody3D" parent="Loot"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -9, 0.5, -40)
+script = ExtResource("5_loot")
+kind = 1
+
+[node name="Gem1" type="RigidBody3D" parent="Loot"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 9, 0.5, -36)
+script = ExtResource("5_loot")
+kind = 2
+
+[node name="GoldBar4" type="RigidBody3D" parent="Loot"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 12, 0.3, -105)
+script = ExtResource("5_loot")
+kind = 0
+
+[node name="Gem2" type="RigidBody3D" parent="Loot"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -14, 0.5, -135)
+script = ExtResource("5_loot")
+kind = 2
+
+[node name="Crate3" type="RigidBody3D" parent="Loot"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 16, 0.5, -160)
+script = ExtResource("5_loot")
+kind = 1
 
 [node name="Logs" type="Node3D" parent="."]
 

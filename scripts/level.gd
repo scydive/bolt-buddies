@@ -238,7 +238,7 @@ func _results(vehicle: Vehicle) -> Dictionary:
 
 
 func _loot_manager() -> LootManager:
-	return get_tree().current_scene.get_node_or_null("Loot") as LootManager
+	return LootManager.find(get_tree())
 
 
 func _loot_manager_value(vehicle: Vehicle) -> int:

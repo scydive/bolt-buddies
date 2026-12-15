@@ -11,17 +11,42 @@ signal join_pressed(address: String, port: int)
 @onready var join_button: Button = %JoinButton
 @onready var status_label: Label = %StatusLabel
 
+var _level_select: OptionButton
+
 
 func _ready() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	name_edit.text = Network.player_name
 	port_edit.text = str(Network.DEFAULT_PORT)
+	# Which level to host (joining players play whatever the host picked).
+	var label := Label.new()
+	label.text = "Level (when hosting)"
+	_level_select = OptionButton.new()
+	var buttons := host_button.get_parent()
+	buttons.add_sibling(label)
+	buttons.get_parent().move_child(label, buttons.get_index())
+	buttons.add_sibling(_level_select)
+	buttons.get_parent().move_child(_level_select, buttons.get_index())
 	host_button.pressed.connect(_on_host)
 	join_button.pressed.connect(_on_join)
 
 
 func set_status(text: String) -> void:
 	status_label.text = text
+
+
+func set_levels(names: Array[String]) -> void:
+	_level_select.clear()
+	for level_name in names:
+		_level_select.add_item(level_name)
+
+
+func select_level(index: int) -> void:
+	_level_select.select(index)
+
+
+func level_index() -> int:
+	return maxi(_level_select.selected, 0)
 
 
 func set_busy(busy: bool) -> void:

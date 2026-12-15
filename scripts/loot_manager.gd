@@ -1,6 +1,7 @@
 class_name LootManager
 extends Node3D
-## Holds all the loot in a level (as children) and keeps it in sync.
+## Holds all the loot in a level (anywhere below it) and keeps it in sync.
+## A level has one, named "Loot" (find it with LootManager.find()).
 ##
 ## Host: every tick, sends one snapshot with the position of every loot that is
 ## moving (sleeping loot doesn't change), plus all of it once in a while so a
@@ -15,10 +16,8 @@ var _full_sync_left := 0.0
 
 
 func _ready() -> void:
-	for child in get_children():
-		if child is Loot:
-			child.index = _loot.size()
-			_loot.append(child)
+	add_to_group("loot_managers")
+	_collect(self)
 	Network.player_joined.connect(_on_player_joined)
 	Network.player_left.connect(_on_player_left)
 
@@ -40,7 +39,24 @@ func _physics_process(delta: float) -> void:
 		positions.append(loot.global_position)
 		rotations.append(loot.global_basis.get_rotation_quaternion())
 	if not indexes.is_empty():
-		_rpc_snapshot.rpc(Network.get_time(), indexes, positions, rotations)
+		# Only to players that have this level loaded (a joining player loads it first).
+		for peer_id: int in Network.peers_with_level:
+			_rpc_snapshot.rpc_id(peer_id, Network.get_time(), indexes, positions, rotations)
+
+
+## The level's loot manager, or null.
+static func find(tree: SceneTree) -> LootManager:
+	return tree.get_first_node_in_group("loot_managers") as LootManager
+
+
+## Every loot below `node`, in tree order (the same on every machine).
+func _collect(node: Node) -> void:
+	for child in node.get_children():
+		if child is Loot:
+			child.index = _loot.size()
+			_loot.append(child)
+		else:
+			_collect(child)
 
 
 ## What the loot on board `vehicle` is worth (see on_board()).

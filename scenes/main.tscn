@@ -5,9 +5,6 @@
 [ext_resource type="PackedScene" path="res://scenes/vehicle.tscn" id="3_vehicle"]
 [ext_resource type="Script" path="res://scripts/menu.gd" id="4_menu"]
 [ext_resource type="PackedScene" path="res://scenes/part_bin.tscn" id="5_bin"]
-[ext_resource type="PackedScene" path="res://scenes/test_route.tscn" id="6_level"]
-[ext_resource type="Script" path="res://scripts/loot_manager.gd" id="7_lootmgr"]
-[ext_resource type="Script" path="res://scripts/loot.gd" id="8_loot"]
 
 [sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_sky"]
 sky_top_color = Color(0.25, 0.47, 0.88, 1)
@@ -34,6 +31,7 @@ glow_enabled = true
 glow_intensity = 0.7
 glow_bloom = 0.04
 glow_hdr_threshold = 1.2
+glow_hdr_luminance_cap = 2.0
 fog_enabled = true
 fog_light_color = Color(0.72, 0.82, 0.95, 1)
 fog_density = 0.0015
@@ -128,57 +126,6 @@ shape = SubResource("BoxShape3D_crate")
 [node name="Mesh" type="MeshInstance3D" parent="Props/Crate2"]
 mesh = SubResource("BoxMesh_crate")
 surface_material_override/0 = SubResource("StandardMaterial3D_props")
-
-[node name="Level" parent="." instance=ExtResource("6_level")]
-position = Vector3(0, 0, -70)
-
-[node name="Loot" type="Node3D" parent="."]
-script = ExtResource("7_lootmgr")
-
-[node name="GoldBar1" type="RigidBody3D" parent="Loot"]
-position = Vector3(-3, 0.3, -9)
-script = ExtResource("8_loot")
-kind = 0
-
-[node name="GoldBar2" type="RigidBody3D" parent="Loot"]
-position = Vector3(-3.6, 0.3, -10)
-script = ExtResource("8_loot")
-kind = 0
-
-[node name="Crate1" type="RigidBody3D" parent="Loot"]
-position = Vector3(3.5, 0.5, -10)
-script = ExtResource("8_loot")
-kind = 1
-
-[node name="GoldBar3" type="RigidBody3D" parent="Loot"]
-position = Vector3(-6, 0.3, -100)
-script = ExtResource("8_loot")
-kind = 0
-
-[node name="Crate2" type="RigidBody3D" parent="Loot"]
-position = Vector3(-9, 0.5, -110)
-script = ExtResource("8_loot")
-kind = 1
-
-[node name="Gem1" type="RigidBody3D" parent="Loot"]
-position = Vector3(9, 0.5, -106)
-script = ExtResource("8_loot")
-kind = 2
-
-[node name="GoldBar4" type="RigidBody3D" parent="Loot"]
-position = Vector3(12, 0.3, -175)
-script = ExtResource("8_loot")
-kind = 0
-
-[node name="Gem2" type="RigidBody3D" parent="Loot"]
-position = Vector3(-14, 0.5, -205)
-script = ExtResource("8_loot")
-kind = 2
-
-[node name="Crate3" type="RigidBody3D" parent="Loot"]
-position = Vector3(16, 0.5, -230)
-script = ExtResource("8_loot")
-kind = 1
 
 [node name="PartBins" type="Node3D" parent="."]
 

@@ -23,6 +23,9 @@ const MAX_PLAYERS := 4
 var player_name := "Player"
 ## A message for the menu to show after a scene reload (e.g. "Host left").
 var last_message := ""
+## Host: peers that have loaded the level (see main.gd), so it's safe to send
+## them messages for nodes in it that aren't reliable (snapshots).
+var peers_with_level := {}
 
 # --- Shared clock -----------------------------------------------------------
 # The host's clock is the "true" time. Clients estimate the difference
@@ -64,6 +67,7 @@ func _process(delta: float) -> void:
 # --- Public API -------------------------------------------------------------
 
 func host_game(port: int = DEFAULT_PORT) -> Error:
+	peers_with_level.clear()
 	var peer := ENetMultiplayerPeer.new()
 	var err := peer.create_server(port, MAX_PLAYERS - 1)
 	if err != OK:
@@ -112,6 +116,7 @@ func _on_peer_connected(peer_id: int) -> void:
 
 
 func _on_peer_disconnected(peer_id: int) -> void:
+	peers_with_level.erase(peer_id)
 	if multiplayer.is_server():
 		player_left.emit(peer_id)
 
