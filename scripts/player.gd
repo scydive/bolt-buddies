@@ -375,7 +375,8 @@ func _handle_vehicle_keys() -> void:
 		elif nearby:
 			nearby.request_enter()
 		elif bin:
-			held_part = bin.part_type
+			if bin.use():
+				held_part = bin.part_type
 			_held_rotation = 0
 		elif loot:
 			loot.request_pick_up()
@@ -424,10 +425,13 @@ func _nearest_free_vehicle() -> Vehicle:
 func _nearest_part_bin() -> PartBin:
 	if _driving:
 		return null
+	var best: PartBin = null
 	for part_bin: PartBin in get_tree().get_nodes_in_group("part_bins"):
-		if part_bin.can_reach(global_position):
-			return part_bin
-	return null
+		if part_bin.can_reach(global_position) and (best == null
+				or global_position.distance_to(part_bin.global_position)
+				< global_position.distance_to(best.global_position)):
+			best = part_bin
+	return best
 
 
 func _nearest_vehicle() -> Vehicle:

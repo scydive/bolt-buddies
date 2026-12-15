@@ -59,7 +59,10 @@ func _ready() -> void:
 	mass = info.mass
 	collision_layer = LOOT_LAYER
 	collision_mask = LOOT_MASK
-	continuous_cd = true # Thrown loot is small and fast; don't let it pass through walls.
+	# No continuous collision detection: with it, a wall of the vehicle pushing
+	# into loot (hard acceleration) let it slip through. Loot is slow enough
+	# without it (an 8 m/s throw moves 0.13 m per tick; a panel is 0.25 m thick).
+	continuous_cd = false
 	contact_monitor = true # For the cargo grip.
 	max_contacts_reported = 4
 	freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC

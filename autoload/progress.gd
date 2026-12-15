@@ -1,0 +1,116 @@
+extends Node
+## Autoload singleton "Progress": the crew's bank and the parts they unlocked.
+##
+## The host's save is the crew's progress: when you host, your save file is
+## loaded and everyone in the game uses it (and sees the same bank). When you
+## join someone, you see theirs; your own save file is left alone, and comes
+## back when you leave.
+##
+## Saved in user://progress.json. On Windows that's
+## %APPDATA%\Godot\app_userdata\Bolt Buddies\progress.json. Delete it (or start
+## with "-- --reset-progress") to start over.
+##
+## Only the host changes anything: deposits at the finish (see Level), and
+## unlocks when a player buys a part at a part bin (see PartBin).
+
+## Something changed (bank or unlocks). The HUD and part bins listen to this.
+signal changed
+## A part was just unlocked (every machine).
+signal unlocked(type: int)
+
+const SAVE_PATH := "user://progress.json"
+
+## Money in the bank ($).
+var bank := 0
+## Part types unlocked with money (free parts aren't listed; see Parts.PRICES).
+var unlocked_parts: Array[int] = []
+
+
+func _ready() -> void:
+	if "--reset-progress" in OS.get_cmdline_user_args():
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE_PATH))
+	load_save()
+	Network.player_joined.connect(_on_player_joined)
+	# Back to our own save after playing in someone else's game.
+	Network.server_disconnected.connect(load_save)
+	Network.connection_failed.connect(func(_reason: String) -> void: load_save())
+
+
+func is_unlocked(type: int) -> bool:
+	return Parts.price(type) == 0 or type in unlocked_parts
+
+
+func can_afford(type: int) -> bool:
+	return bank >= Parts.price(type)
+
+
+## Anyone: ask the host to buy this part with the crew's bank.
+func request_unlock(type: int) -> void:
+	if multiplayer.is_server():
+		_try_unlock(type)
+	else:
+		_rpc_request_unlock.rpc_id(1, type)
+
+
+## Host: put money in the bank (loot brought home) and save.
+func deposit(amount: int) -> void:
+	if not multiplayer.is_server() or amount <= 0:
+		return
+	_rpc_state.rpc(bank + amount, unlocked_parts)
+	save()
+
+
+func load_save() -> void:
+	bank = 0
+	unlocked_parts = []
+	var file := FileAccess.open(SAVE_PATH, FileAccess.READ)
+	if file:
+		var data: Variant = JSON.parse_string(file.get_as_text())
+		if data is Dictionary:
+			bank = int(data.get("bank", 0))
+			for type: Variant in data.get("unlocked", []):
+				if Parts.NAMES.has(int(type)):
+					unlocked_parts.append(int(type))
+	changed.emit()
+
+
+func save() -> void:
+	var file := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
+	if file == null:
+		push_warning("Could not save progress: %s" % error_string(FileAccess.get_open_error()))
+		return
+	file.store_string(JSON.stringify({bank = bank, unlocked = unlocked_parts}, "  "))
+
+
+func _try_unlock(type: int) -> void:
+	if not Parts.NAMES.has(type) or is_unlocked(type) or not can_afford(type):
+		return
+	var list := unlocked_parts.duplicate()
+	list.append(type)
+	_rpc_state.rpc(bank - Parts.price(type), list)
+	_rpc_unlocked.rpc(type)
+	save()
+
+
+## Host: someone joined; show them our progress.
+func _on_player_joined(peer_id: int) -> void:
+	if peer_id != multiplayer.get_unique_id():
+		_rpc_state.rpc_id(peer_id, bank, unlocked_parts)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_request_unlock(type: int) -> void:
+	if multiplayer.is_server():
+		_try_unlock(type)
+
+
+@rpc("authority", "call_local", "reliable")
+func _rpc_state(bank_: int, unlocked_: Array) -> void:
+	bank = bank_
+	unlocked_parts.assign(unlocked_)
+	changed.emit()
+
+
+@rpc("authority", "call_local", "reliable")
+func _rpc_unlocked(type: int) -> void:
+	unlocked.emit(type)

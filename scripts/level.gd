@@ -108,7 +108,10 @@ func _physics_process(_delta: float) -> void:
 			break
 
 	if in_finish(position_) and missing_players().is_empty():
-		_rpc_finished.rpc(_results(vehicle))
+		var results := _results(vehicle)
+		Progress.deposit(results.banked)
+		results.bank = Progress.bank
+		_rpc_finished.rpc(results)
 
 
 # --- Used by the HUD and the players (every machine) ----------------------------
@@ -216,10 +219,12 @@ func _passed_gate(gate: Node3D, world_position: Vector3) -> bool:
 func _results(vehicle: Vehicle) -> Dictionary:
 	var time := Network.get_time() - run_started_at
 	var kinds := PackedInt32Array()
+	var total := 0
 	var manager := _loot_manager()
 	if manager:
 		for loot in manager.on_board(vehicle):
 			kinds.append(loot.kind)
+			total += loot.value()
 	return {
 		time = time,
 		best = time if best_time < 0.0 else minf(best_time, time),
@@ -227,6 +232,8 @@ func _results(vehicle: Vehicle) -> Dictionary:
 		checkpoints = checkpoint,
 		checkpoint_count = gates.size(),
 		loot = kinds,
+		banked = total, # Goes into the crew's bank (see Progress).
+		bank = 0, # The bank after that (filled in by the host).
 	}
 
 

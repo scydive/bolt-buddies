@@ -87,13 +87,30 @@ Your Godot .NET build opens this project fine; GDScript works in both builds.
 - The host decides when a run starts, which checkpoint was reached and when the level is finished. Late joiners get
   the current state, results included.
 
+**Unlocks (done)**
+- The loot on board at the finish goes into the crew's **bank** (shown in the HUD and on the results screen).
+- New parts start locked in the garage (the second row of bins): **Panel** $30, **Big Wheel** $75, **Turbo Booster**
+  $120. A locked bin shows a padlock, a dimmed part and its price. Walk up and press **E** to buy it with the bank.
+  Anyone in the crew can buy; there's one shared bank. Block, Wheel, Ramp and Booster are free from the start.
+- **Panel:** a thin wooden wall on one side of its cell (Q turns it). Fence in the bed and your loot stays on board
+  through jumps and bumps that throw it off an open bed. Tip: put the back row one cell behind the bed (cells z = -3),
+  so the corners close up.
+- **Big Wheel:** radius 0.7 instead of 0.45, more suspension travel and grip. Four of them make a monster truck that
+  rides over the logs.
+- **Turbo Booster:** pushes harder than the Booster (9000 N vs 6000 N) and keeps pushing up to 30 m/s instead of 24.
+- **Saving:** the host's save is the crew's progress. Hosting loads yours and everyone uses it; joining shows the
+  host's, and yours comes back when you leave. It's in `user://progress.json` (on Windows:
+  `%APPDATA%\Godot\app_userdata\Bolt Buddies\progress.json`). Delete it, or run with `-- --reset-progress`, to
+  start over.
+- The host checks every purchase (enough money, not already unlocked) and refuses to place locked parts.
+
 ## Controls
 
 | Key | Action |
 |---|---|
 | WASD | Move, or drive when in the driver seat (physical keys, so it works on any keyboard layout) |
 | Space | Jump, or handbrake when driving |
-| E | Take the driver seat (stand near it) or get out; grab a part from a bin; pick up loot, or put it down in front of you |
+| E | Take the driver seat (stand near it) or get out; grab a part from a bin (or buy a locked one); pick up loot, or put it down in front of you |
 | R | Flip the vehicle back onto its wheels |
 | T | Regroup: the vehicle and the crew go back to the last checkpoint |
 | Tab | Show or hide the results after finishing a level |
@@ -127,6 +144,7 @@ Shortcut: in that same dialog, you can give each instance launch arguments so it
 
 ```
 autoload/network.gd      Host/join, player join/leave events, shared clock (autoload "Network")
+autoload/progress.gd     The crew's bank and unlocked parts, saved to disk (autoload "Progress")
 scenes/main.tscn         Test world, menu, player spawning
 scenes/player.tscn       Player character + MultiplayerSynchronizer
 scenes/vehicle.tscn      The vehicle: body, wheels, driver seat
@@ -179,7 +197,6 @@ shaders/grid_ground.gdshader  Checkerboard ground
 
 ## Next up
 
-1. **Unlocks:** the loot you bring home goes into a bank (saved between sessions) and buys new part types.
-2. **Spare-part crates** along the route, so the crew can repair and rebuild in the field.
-3. **Level 1:** a terrain generator plus modular obstacle pieces, for a long meadow route (with The Gap in it).
-4. Levels 2 and 3 if there's time.
+1. **Spare-part crates** along the route, so the crew can repair and rebuild in the field.
+2. **Level 1:** a terrain generator plus modular obstacle pieces, for a long meadow route (with The Gap in it).
+3. Levels 2 and 3 if there's time.

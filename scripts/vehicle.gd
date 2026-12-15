@@ -300,16 +300,17 @@ func _simulate(delta: float) -> void:
 	if _handbrake:
 		brake = HANDBRAKE_FORCE
 
-	boosting = _boost and _has_part(Parts.Type.BOOSTER)
-	# Above the booster's top speed the flames still show, but they stop pushing.
-	if boosting and linear_velocity.length() < Parts.BOOSTER_MAX_SPEED:
+	boosting = _boost and (_has_part(Parts.Type.BOOSTER) or _has_part(Parts.Type.TURBO))
+	if boosting:
+		var speed := linear_velocity.length()
 		for cell: Vector3i in parts:
 			var part: Dictionary = parts[cell]
-			if part.type != Parts.Type.BOOSTER:
+			# Above its top speed a booster's flame still shows, but it stops pushing.
+			if not Parts.is_thruster(part.type) or speed >= Parts.thrust_max_speed(part.type):
 				continue
 			# Boosters push along their own +Z, from where they're mounted.
 			var push := Parts.rotation_basis(part.rot) * Vector3.BACK
-			apply_force(global_basis * push * Parts.BOOSTER_FORCE,
+			apply_force(global_basis * push * Parts.thrust(part.type),
 					global_basis * Parts.cell_to_local(cell))
 
 	_air_control(delta)
@@ -499,7 +500,7 @@ func _on_player_joined(peer_id: int) -> void:
 
 
 func _try_place(cell: Vector3i, type: int, rotation_steps: int) -> void:
-	if can_place(cell) and Parts.NAMES.has(type):
+	if can_place(cell) and Parts.NAMES.has(type) and Progress.is_unlocked(type):
 		_rpc_add_part.rpc(cell, type, posmod(rotation_steps, 4))
 
 

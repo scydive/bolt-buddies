@@ -19,7 +19,8 @@ class_name Parts
 ## Every part is built from simple shapes in code here, so there are no assets
 ## to manage yet.
 
-enum Type { BLOCK, WHEEL, RAMP, BOOSTER }
+## New types go at the end: the numbers are saved and sent over the network.
+enum Type { BLOCK, WHEEL, RAMP, BOOSTER, PANEL, BIG_WHEEL, TURBO }
 
 const CELL_SIZE := 1.0
 ## Where the centre of cell (0, 0, 0) is, in the vehicle's space (on the bed).
@@ -30,6 +31,15 @@ const NAMES := {
 	Type.WHEEL: "Wheel",
 	Type.RAMP: "Ramp",
 	Type.BOOSTER: "Booster",
+	Type.PANEL: "Panel",
+	Type.BIG_WHEEL: "Big Wheel",
+	Type.TURBO: "Turbo Booster",
+}
+## What unlocking a part costs from the crew's bank ($). Missing: free from the start.
+const PRICES := {
+	Type.PANEL: 30,
+	Type.BIG_WHEEL: 75,
+	Type.TURBO: 120,
 }
 ## Mass added to the vehicle per part (kg).
 const MASS := {
@@ -37,12 +47,18 @@ const MASS := {
 	Type.WHEEL: 15.0,
 	Type.RAMP: 20.0,
 	Type.BOOSTER: 15.0,
+	Type.PANEL: 6.0,
+	Type.BIG_WHEEL: 30.0,
+	Type.TURBO: 25.0,
 }
 const COLORS := {
 	Type.BLOCK: Color(0.35, 0.55, 0.85),
 	Type.WHEEL: Color(0.12, 0.13, 0.16),
 	Type.RAMP: Color(0.55, 0.75, 0.35),
 	Type.BOOSTER: Color(0.85, 0.25, 0.25),
+	Type.PANEL: Color(0.8, 0.6, 0.35),
+	Type.BIG_WHEEL: Color(0.12, 0.13, 0.16),
+	Type.TURBO: Color(0.6, 0.3, 0.9),
 }
 
 const CHUNK_SIZE := 0.5
@@ -53,6 +69,9 @@ const FULL_CHUNKS := {
 	Type.WHEEL: 0x0F,
 	Type.RAMP: 0x3F,
 	Type.BOOSTER: 0x0F,
+	Type.PANEL: 0x07,
+	Type.BIG_WHEEL: 0x3F,
+	Type.TURBO: 0x0F,
 }
 ## With fewer chunks than this left, the rest of the part breaks off.
 const MIN_CHUNKS := {
@@ -60,16 +79,46 @@ const MIN_CHUNKS := {
 	Type.WHEEL: 1,
 	Type.RAMP: 2,
 	Type.BOOSTER: 1,
+	Type.PANEL: 1,
+	Type.BIG_WHEEL: 1,
+	Type.TURBO: 1,
 }
 ## How round the outside edges of blocks are (m).
 const BLOCK_ROUNDING := 0.12
 
 const WHEEL_RADIUS := 0.45
+const BIG_WHEEL_RADIUS := 0.7
 ## Boosters push along their local +Z (before rotation) with this force (N).
 const BOOSTER_FORCE := 6000.0
 ## Boosters stop pushing above this speed (m/s), so a long boost can't send
 ## the vehicle off to the moon.
 const BOOSTER_MAX_SPEED := 24.0
+## The same for the Turbo Booster: it pushes harder, and keeps going faster.
+const TURBO_FORCE := 9000.0
+const TURBO_MAX_SPEED := 30.0
+## A panel is a thin wall on one side of its cell (the side its -Z faces).
+const PANEL_THICKNESS := 0.25
+
+
+static func is_wheel(type: int) -> bool:
+	return type == Type.WHEEL or type == Type.BIG_WHEEL
+
+
+static func is_thruster(type: int) -> bool:
+	return type == Type.BOOSTER or type == Type.TURBO
+
+
+## Push of a thruster part (N), and the speed above which it stops pushing (m/s).
+static func thrust(type: int) -> float:
+	return TURBO_FORCE if type == Type.TURBO else BOOSTER_FORCE
+
+
+static func thrust_max_speed(type: int) -> float:
+	return TURBO_MAX_SPEED if type == Type.TURBO else BOOSTER_MAX_SPEED
+
+
+static func price(type: int) -> int:
+	return PRICES.get(type, 0)
 
 
 static func cell_to_local(cell: Vector3i) -> Vector3:
@@ -148,63 +197,119 @@ static func build(type: Type, cell: Vector3i, rotation_steps: int, chunks := -1)
 						var points := _chunk_points(type, i)
 						visual.add_child(_mesh(hull_mesh(points), COLORS[type]))
 						result.shapes.append(_shape(_convex_shape(points), placement))
-		Type.BOOSTER:
-			var look := Node3D.new() # Gets battered (tilted, darker) as it takes hits.
+		Type.BOOSTER, Type.TURBO:
+			_build_thruster(result, type, missing, cell, placement)
+		Type.WHEEL, Type.BIG_WHEEL:
+			_build_wheel(result, type, missing, cell, placement)
+		Type.PANEL:
+			var look := Node3D.new()
 			visual.add_child(look)
-			var color := _battered_color(COLORS[type], missing)
-			# Pushes towards its rounded nose (+Z); the flame comes out the back.
-			var body := _mesh(_cylinder_mesh(0.3, 0.55), color)
-			body.rotation_degrees = Vector3(90, 0, 0)
-			body.position = Vector3(0, 0, -0.075)
-			look.add_child(body)
-			var nose := _mesh(_sphere_mesh(0.3), color)
-			nose.position = Vector3(0, 0, 0.2)
-			look.add_child(nose)
-			# Cylinders point along +Y; turned to +Z, the "bottom" end faces -Z.
-			var nozzle := _mesh(_cylinder_mesh(0.26, 0.2, 0.18), Color(0.25, 0.25, 0.28))
-			nozzle.rotation_degrees = Vector3(90, 0, 0)
-			nozzle.position = Vector3(0, 0, -0.45)
-			look.add_child(nozzle)
+			var size := Vector3(CELL_SIZE * 0.98, CELL_SIZE * 0.98, PANEL_THICKNESS)
+			var board := _mesh(_box_mesh(size), _battered_color(COLORS[type], missing))
+			board.position = Vector3(0, 0, -0.5 + PANEL_THICKNESS * 0.5)
+			look.add_child(board)
+			# Two crossbars, so it reads as a wooden board from far away.
+			for y: float in [-0.3, 0.3]:
+				var bar := _mesh(_box_mesh(Vector3(0.9, 0.12, 0.05)),
+						COLORS[type].darkened(0.3))
+				bar.position = Vector3(0, y, -0.5 + PANEL_THICKNESS + 0.02)
+				look.add_child(bar)
 			_batter(look, missing, cell)
-			var flame := _mesh(_cylinder_mesh(0.2, 0.8, 0.02), Color(1.0, 0.6, 0.1), true)
-			flame.rotation_degrees = Vector3(-90, 0, 0)
-			flame.position = Vector3(0, 0, -0.85)
-			flame.visible = false
-			visual.add_child(flame)
-			result.flame = flame
-			var trail := Effects.booster_trail()
-			trail.position = Vector3(0, 0, -0.6)
-			visual.add_child(trail)
-			result.trail = trail
-			result.shapes.append(_shape(_box_shape(Vector3(0.6, 0.6, 0.9)), placement))
-		Type.WHEEL:
-			# The wheel IS the part: VehicleBody3D drives with every VehicleWheel3D
-			# child it has. It hangs below its cell by the suspension length.
-			var wheel := VehicleWheel3D.new()
-			wheel.name = visual.name
-			wheel.position = placement.origin
-			wheel.use_as_traction = true
-			wheel.use_as_steering = cell.z > 0 # Front half of the vehicle steers.
-			wheel.wheel_radius = WHEEL_RADIUS
-			wheel.wheel_rest_length = 0.3
-			wheel.suspension_travel = 0.3
-			wheel.suspension_stiffness = 40.0
-			wheel.suspension_max_force = 12000.0
-			wheel.damping_compression = 2.0
-			wheel.damping_relaxation = 2.5
-			wheel.wheel_friction_slip = 2.5
-			wheel.wheel_roll_influence = 0.3
-			var look := Node3D.new() # Gets wobbly as it takes hits.
-			wheel.add_child(look)
-			var tyre := _mesh(_cylinder_mesh(WHEEL_RADIUS, 0.35), COLORS[type])
-			tyre.rotation_degrees = Vector3(0, 0, 90)
-			look.add_child(tyre)
-			var hub := _mesh(_cylinder_mesh(0.2, 0.37), _battered_color(Color(0.75, 0.75, 0.8), missing))
-			hub.rotation_degrees = Vector3(0, 0, 90)
-			look.add_child(hub)
-			_batter(look, missing, cell)
-			result.wheel = wheel
+			# A bit wider than it looks, so panels side by side have no seam for
+			# loot to squeeze through.
+			var solid := Vector3(CELL_SIZE * 1.02, CELL_SIZE * 0.98, PANEL_THICKNESS)
+			result.shapes.append(_shape(_box_shape(solid),
+					placement * Transform3D(Basis(), board.position)))
 	return result
+
+
+static func _build_thruster(result: Dictionary, type: Type, missing: int, cell: Vector3i,
+		placement: Transform3D) -> void:
+	var visual: Node3D = result.visual
+	var turbo := type == Type.TURBO
+	var radius := 0.34 if turbo else 0.3
+	var look := Node3D.new() # Gets battered (tilted, darker) as it takes hits.
+	visual.add_child(look)
+	var color := _battered_color(COLORS[type], missing)
+	# Pushes towards its rounded nose (+Z); the flame comes out the back.
+	var body := _mesh(_cylinder_mesh(radius, 0.55), color)
+	body.rotation_degrees = Vector3(90, 0, 0)
+	body.position = Vector3(0, 0, -0.075)
+	look.add_child(body)
+	var nose := _mesh(_sphere_mesh(radius), color)
+	nose.position = Vector3(0, 0, 0.2)
+	look.add_child(nose)
+	# Cylinders point along +Y; turned to +Z, the "bottom" end faces -Z.
+	var nozzle := _mesh(_cylinder_mesh(radius - 0.04, 0.2, radius - 0.12), Color(0.25, 0.25, 0.28))
+	nozzle.rotation_degrees = Vector3(90, 0, 0)
+	nozzle.position = Vector3(0, 0, -0.45)
+	look.add_child(nozzle)
+	if turbo:
+		# Fins and a gold stripe: it's the fancy one.
+		for angle: float in [0.0, 90.0, 180.0, 270.0]:
+			var fin := _mesh(_box_mesh(Vector3(0.05, 0.22, 0.3)), color.darkened(0.25))
+			fin.rotation_degrees = Vector3(0, 0, angle)
+			fin.position = Basis(Vector3.BACK, deg_to_rad(angle)) * Vector3(0, radius + 0.08, -0.2)
+			look.add_child(fin)
+		var stripe := _mesh(_cylinder_mesh(radius + 0.01, 0.08), Color(1.0, 0.8, 0.25))
+		stripe.rotation_degrees = Vector3(90, 0, 0)
+		stripe.position = Vector3(0, 0, 0.05)
+		look.add_child(stripe)
+	_batter(look, missing, cell)
+	var flame_color := Color(0.75, 0.45, 1.0) if turbo else Color(1.0, 0.6, 0.1)
+	var flame := _mesh(_cylinder_mesh(radius - 0.1, 1.1 if turbo else 0.8, 0.02), flame_color, true)
+	flame.rotation_degrees = Vector3(-90, 0, 0)
+	flame.position = Vector3(0, 0, -1.0 if turbo else -0.85)
+	flame.visible = false
+	visual.add_child(flame)
+	result.flame = flame
+	var trail := Effects.booster_trail()
+	trail.position = Vector3(0, 0, -0.6)
+	visual.add_child(trail)
+	result.trail = trail
+	result.shapes.append(_shape(_box_shape(Vector3(radius * 2, radius * 2, 0.9)), placement))
+
+
+static func _build_wheel(result: Dictionary, type: Type, missing: int, cell: Vector3i,
+		placement: Transform3D) -> void:
+	var big := type == Type.BIG_WHEEL
+	var radius := BIG_WHEEL_RADIUS if big else WHEEL_RADIUS
+	var width := 0.45 if big else 0.35
+	# The wheel IS the part: VehicleBody3D drives with every VehicleWheel3D
+	# child it has. It hangs below its cell by the suspension length.
+	var wheel := VehicleWheel3D.new()
+	wheel.name = result.visual.name
+	wheel.position = placement.origin
+	wheel.use_as_traction = true
+	wheel.use_as_steering = cell.z > 0 # Front half of the vehicle steers.
+	wheel.wheel_radius = radius
+	wheel.wheel_rest_length = 0.35 if big else 0.3
+	wheel.suspension_travel = 0.4 if big else 0.3
+	wheel.suspension_stiffness = 40.0
+	wheel.suspension_max_force = 16000.0 if big else 12000.0
+	wheel.damping_compression = 2.0
+	wheel.damping_relaxation = 2.5
+	wheel.wheel_friction_slip = 3.0 if big else 2.5
+	wheel.wheel_roll_influence = 0.3
+	var look := Node3D.new() # Gets wobbly as it takes hits.
+	wheel.add_child(look)
+	var tyre := _mesh(_cylinder_mesh(radius, width), COLORS[type])
+	tyre.rotation_degrees = Vector3(0, 0, 90)
+	look.add_child(tyre)
+	if big:
+		# Chunky tread blocks around the tyre.
+		for k in 12:
+			var angle := TAU * k / 12.0
+			var lug := _mesh(_box_mesh(Vector3(width + 0.02, 0.1, 0.16)), COLORS[type].lightened(0.08))
+			lug.position = Vector3(0, cos(angle), sin(angle)) * (radius - 0.02)
+			lug.rotation = Vector3(-angle, 0, 0)
+			look.add_child(lug)
+	var hub := _mesh(_cylinder_mesh(radius * 0.45, width + 0.02),
+			_battered_color(Color(0.95, 0.75, 0.2) if big else Color(0.75, 0.75, 0.8), missing))
+	hub.rotation_degrees = Vector3(0, 0, 90)
+	look.add_child(hub)
+	_batter(look, missing, cell)
+	result.wheel = wheel
 
 
 ## Just the look of a part, centred on the origin (for previews and part bins).

@@ -198,6 +198,18 @@ part_type = 2
 position = Vector3(-6, 0, -6.0)
 part_type = 3
 
+[node name="PanelBin" parent="PartBins" instance=ExtResource("5_bin")]
+position = Vector3(-8.5, 0, 1.5)
+part_type = 4
+
+[node name="BigWheelBin" parent="PartBins" instance=ExtResource("5_bin")]
+position = Vector3(-8.5, 0, -1.0)
+part_type = 5
+
+[node name="TurboBin" parent="PartBins" instance=ExtResource("5_bin")]
+position = Vector3(-8.5, 0, -3.5)
+part_type = 6
+
 [node name="SpawnPoints" type="Node3D" parent="."]
 
 [node name="Spawn1" type="Marker3D" parent="SpawnPoints" groups=["spawn_points"]]

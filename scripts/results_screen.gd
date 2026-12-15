@@ -16,6 +16,7 @@ var _time: Label
 var _loot_rows: GridContainer
 var _total: Label
 var _stats: Label
+var _bank: Label
 var _drive_again: Button
 var _waiting: Label
 var _shown_total := 0.0
@@ -60,6 +61,8 @@ func _ready() -> void:
 	box.add_child(rows_center)
 	_total = _label(34, GOLD)
 	box.add_child(_total)
+	_bank = _label(20, SOFT)
+	box.add_child(_bank)
 	box.add_child(HSeparator.new())
 
 	_stats = _label(20, SOFT)
@@ -127,6 +130,8 @@ func show_results(level_name: String, results: Dictionary, is_host: bool) -> voi
 	_total_target = total
 	_shown_total = 0.0
 	_total.text = "Total: $0"
+	_bank.text = "Into the bank! The crew now has $%d to unlock parts with." % results.get("bank", 0) \
+			if total > 0 else "The crew's bank: $%d" % results.get("bank", 0)
 
 	_stats.text = "Falls: %d     Checkpoints: %d/%d" % [results.get("falls", 0),
 			results.get("checkpoints", 0), results.get("checkpoint_count", 0)]
