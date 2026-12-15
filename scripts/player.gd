@@ -32,6 +32,8 @@ const CAMERA_HEIGHT := 1.5
 ## The camera looks over the right shoulder, so the middle of the screen (where
 ## parts are aimed) isn't hidden behind our own body. Centred when driving.
 const CAMERA_SHOULDER := 0.8
+## How hard we throw loot (m/s), on top of how fast we're going.
+const THROW_SPEED := 8.0
 ## The camera widens its view at speed, up to this much extra (degrees).
 const BASE_FOV := 70.0
 const SPEED_FOV := 12.0
@@ -340,23 +342,55 @@ func _handle_vehicle_keys() -> void:
 	var nearby := _nearest_free_vehicle()
 	for vehicle: Vehicle in get_tree().get_nodes_in_group("vehicles"):
 		vehicle.show_seat_prompt(vehicle == nearby)
-	var bin := _nearest_part_bin() if not nearby else null
+	var carried := _carried_loot()
+	var bin := _nearest_part_bin() if not nearby and not carried else null
 	for part_bin: PartBin in get_tree().get_nodes_in_group("part_bins"):
 		part_bin.show_prompt(part_bin == bin)
+	var manager := _loot_manager()
+	var loot: Loot = null
+	if manager and not _driving and not nearby and not bin and not carried and held_part < 0:
+		loot = manager.nearest(global_position)
+	if manager:
+		manager.show_prompts(loot)
 
 	if Input.is_action_just_pressed("interact"):
 		if _driving:
 			_driving.request_exit()
+		elif carried:
+			_release_loot(carried, false)
 		elif nearby:
 			nearby.request_enter()
 		elif bin:
 			held_part = bin.part_type
 			_held_rotation = 0
+		elif loot:
+			loot.request_pick_up()
 
 	if Input.is_action_just_pressed("reset_vehicle"):
 		var target: Vehicle = _driving if _driving else _nearest_vehicle()
 		if target:
 			target.request_reset()
+
+
+func _loot_manager() -> LootManager:
+	return get_tree().current_scene.get_node_or_null("Loot") as LootManager
+
+
+func _carried_loot() -> Loot:
+	var manager := _loot_manager()
+	return manager.carried_by(name.to_int()) if manager else null
+
+
+## Put down (in front of us) or throw (where the camera looks) the loot we carry.
+func _release_loot(loot: Loot, throw: bool) -> void:
+	var world_velocity := velocity + (_ride_velocity if _riding else Vector3.ZERO)
+	var facing := Basis(Vector3.UP, model.rotation.y) * Vector3.FORWARD
+	var from := held_part_holder.global_position
+	if throw:
+		var aim := -camera.global_basis.z
+		loot.request_release(from + aim * 0.4, world_velocity + aim * THROW_SPEED + Vector3.UP * 2.0, _riding)
+	else:
+		loot.request_release(from + facing * 0.6, world_velocity, _riding)
 
 
 func _nearest_free_vehicle() -> Vehicle:
@@ -423,6 +457,12 @@ func _handle_building() -> void:
 		right_clicked = false
 		if not Input.is_action_pressed("place_part") and not Input.is_action_pressed("secondary"):
 			_ignore_next_click = false
+
+	var carried := _carried_loot()
+	if carried:
+		if clicked:
+			_release_loot(carried, true) # Throw it.
+		return # Hands full: no building.
 
 	if held_part >= 0 and Input.is_action_just_pressed("rotate_part"):
 		_held_rotation = (_held_rotation + 1) % 4
@@ -533,6 +573,9 @@ func _push_out_of_vehicles() -> void:
 			_knocked_down = true
 			_getup_left = GETUP_DELAY
 			add_shake(0.6)
+			var carried := _carried_loot()
+			if carried:
+				carried.request_release(global_position + Vector3.UP * 1.5, velocity, null) # Whoops.
 		else:
 			# A gentle nudge: don't keep walking into it, and move along with it.
 			var into := velocity.dot(-push_dir)
@@ -651,7 +694,9 @@ func _animate(delta: float) -> void:
 		world_velocity = _remote_velocity
 	var knocked := sync_flags & 2 != 0
 	model.set_ragdoll(knocked, world_velocity)
-	model.update_pose(delta, speed, sync_flags & 1 != 0, _is_driver(), held_part >= 0)
+	var manager := _loot_manager()
+	var carrying := held_part >= 0 or (manager != null and manager.carried_by(name.to_int()) != null)
+	model.update_pose(delta, speed, sync_flags & 1 != 0, _is_driver(), carrying)
 	held_part_holder.visible = not knocked
 
 

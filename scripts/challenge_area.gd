@@ -83,7 +83,7 @@ func _physics_process(_delta: float) -> void:
 	if running and in_finish(position_) and missing_players().is_empty():
 		var time := Network.get_time() - run_started_at
 		var best := time if best_time < 0.0 else minf(best_time, time)
-		_rpc_cleared.rpc(time, best)
+		_rpc_cleared.rpc(time, best, _loot_on_board(vehicle))
 
 
 # --- Used by the HUD (every machine) ------------------------------------------
@@ -99,6 +99,9 @@ func status_text() -> String:
 			text += "   Everyone on board! Waiting for: %s" % ", ".join(missing)
 	elif not cleared:
 		text += "   Get the whole crew to the finish on the far side!"
+	var vehicle_ := _vehicle()
+	if vehicle_:
+		text += "   Loot on board: $%d" % _loot_on_board(vehicle_)
 	if cleared:
 		text += "   CLEARED   Best %s" % format_time(best_time)
 	elif falls > 0:
@@ -131,6 +134,11 @@ static func format_time(seconds: float) -> String:
 
 
 # --- Helpers -----------------------------------------------------------------
+
+func _loot_on_board(vehicle: Vehicle) -> int:
+	var manager := get_tree().current_scene.get_node_or_null("Loot") as LootManager
+	return manager.value_on_board(vehicle) if manager else 0
+
 
 func _vehicle() -> Vehicle:
 	return get_tree().get_first_node_in_group("vehicles") as Vehicle
@@ -167,13 +175,13 @@ func _rpc_run_stopped() -> void:
 
 
 @rpc("authority", "call_local", "reliable")
-func _rpc_cleared(time: float, best: float) -> void:
+func _rpc_cleared(time: float, best: float, loot := 0) -> void:
 	running = false
 	cleared = true
 	best_time = best
 	for side: float in [-6.5, 6.5]:
 		Effects.confetti(finish.global_transform * Vector3(side, 0.5, 6.0))
-	var text := "AREA %d CLEARED!\n%s" % [area_number, format_time(time)]
+	var text := "AREA %d CLEARED!\n%s   Loot: $%d" % [area_number, format_time(time), loot]
 	if is_equal_approx(time, best):
 		text += "  (best!)"
 	announced.emit(text)

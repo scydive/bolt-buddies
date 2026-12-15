@@ -6,6 +6,8 @@
 [ext_resource type="Script" path="res://scripts/menu.gd" id="4_menu"]
 [ext_resource type="PackedScene" path="res://scenes/part_bin.tscn" id="5_bin"]
 [ext_resource type="PackedScene" path="res://scenes/area_1.tscn" id="6_area1"]
+[ext_resource type="Script" path="res://scripts/loot_manager.gd" id="7_lootmgr"]
+[ext_resource type="Script" path="res://scripts/loot.gd" id="8_loot"]
 
 [sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_sky"]
 sky_top_color = Color(0.25, 0.47, 0.88, 1)
@@ -131,6 +133,39 @@ surface_material_override/0 = SubResource("StandardMaterial3D_props")
 
 [node name="Area1" parent="Areas" instance=ExtResource("6_area1")]
 position = Vector3(0, 0, -70)
+
+[node name="Loot" type="Node3D" parent="."]
+script = ExtResource("7_lootmgr")
+
+[node name="GoldBar1" type="RigidBody3D" parent="Loot"]
+position = Vector3(-3, 0.3, -9)
+script = ExtResource("8_loot")
+kind = 0
+
+[node name="GoldBar2" type="RigidBody3D" parent="Loot"]
+position = Vector3(-3.6, 0.3, -10)
+script = ExtResource("8_loot")
+kind = 0
+
+[node name="Crate1" type="RigidBody3D" parent="Loot"]
+position = Vector3(3.5, 0.5, -10)
+script = ExtResource("8_loot")
+kind = 1
+
+[node name="GoldBar3" type="RigidBody3D" parent="Loot"]
+position = Vector3(-6, 0.3, -100)
+script = ExtResource("8_loot")
+kind = 0
+
+[node name="Crate2" type="RigidBody3D" parent="Loot"]
+position = Vector3(-9, 0.5, -110)
+script = ExtResource("8_loot")
+kind = 1
+
+[node name="Gem1" type="RigidBody3D" parent="Loot"]
+position = Vector3(9, 0.5, -106)
+script = ExtResource("8_loot")
+kind = 2
 
 [node name="PartBins" type="Node3D" parent="."]
 

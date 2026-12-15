@@ -230,6 +230,18 @@ func can_place(cell: Vector3i) -> bool:
 	return false
 
 
+## Is this world position on board: inside the space you can build in (or the
+## bed)? Used for loot.
+func holds(world_position: Vector3) -> bool:
+	var local := frame_transform.affine_inverse() * world_position
+	var cell := (local - Parts.GRID_ORIGIN) / Parts.CELL_SIZE
+	var low := Vector3(BUILD_MIN) - Vector3.ONE * 0.5
+	var high := Vector3(BUILD_MAX) + Vector3.ONE * 0.5
+	# The bed's top is at cell height -0.5: lower than that is the ground around us.
+	return cell.x >= low.x and cell.y >= -0.75 and cell.z >= low.z \
+			and cell.x <= high.x and cell.y <= high.y and cell.z <= high.z
+
+
 ## The part type in a cell, or -1 if there's none.
 func part_type_at(cell: Vector3i) -> int:
 	return parts[cell].type if parts.has(cell) else -1

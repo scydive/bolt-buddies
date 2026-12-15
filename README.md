@@ -59,6 +59,15 @@ Your Godot .NET build opens this project fine; GDScript works in both builds.
 - Camera: shakes on crashes (hard if you're on the vehicle, less if you're nearby) and when you get launched, and
   widens its view at speed.
 
+**Cargo (done)**
+- Loot (gold bars $10, crates $25, big gems $50) is real physics, simulated by the host and streamed to everyone
+  like the vehicle. Walk up and press **E** to lift it over your head. **E** again puts it down in front of you,
+  **left-click** throws it. Getting launched makes you drop it.
+- Loot on the bed or built parts counts as on board (the HUD shows the total). It grips well enough to stay put
+  while driving normally, but jumps, crashes and hard bumps will throw it off: build walls.
+- Dropping and throwing are sent relative to the vehicle you ride, so loot lands where you meant even at speed.
+- Loot that falls off the map goes back to where it started. Clearing an area shows the loot you brought.
+
 **Week 3: challenge area 1, "The Gap" (in progress)**
 - A canyon cuts across the map past the start line, with a jump ramp at its edge and a finish pad on the far side.
 - Cross the start line to start the timer. Drive onto the finish pad with **everyone on board** (riding or driving)
@@ -76,9 +85,9 @@ Your Godot .NET build opens this project fine; GDScript works in both builds.
 |---|---|
 | WASD | Move, or drive when in the driver seat (physical keys, so it works on any keyboard layout) |
 | Space | Jump, or handbrake when driving |
-| E | Take the driver seat (stand near it) or get out |
+| E | Take the driver seat (stand near it) or get out; grab a part from a bin; pick up loot, or put it down in front of you |
 | R | Flip the vehicle back onto its wheels |
-| Left mouse | Place the part you're holding |
+| Left mouse | Place the part you're holding, or throw the loot you're carrying |
 | Right mouse | Take a part off the vehicle, or put away the part you're holding |
 | Q | Rotate the part you're holding |
 | Shift | Fire the boosters (when driving) |
@@ -119,6 +128,8 @@ scripts/parts.gd         The parts catalog: grid, chunks, masses and colours, ho
                          and the rounded block mesh
 scripts/part_bin.gd      Part bins
 scripts/bean_body.gd     The bean character: shapes, procedural animation, visual ragdoll
+scripts/loot.gd          A piece of loot: physics, carrying, network playback
+scripts/loot_manager.gd  All loot in a level ("Loot" node): snapshots, what's on board
 scripts/effects.gd       Particle effects: sparks, puffs, dust, booster trail, splash, confetti
 scripts/challenge_area.gd  A challenge area: start line, finish zone, timer, "everyone on board" check
 scenes/area_1.tscn       Area 1, The Gap: ramp, canyon, far side and finish pad
