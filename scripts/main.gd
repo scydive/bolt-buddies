@@ -51,7 +51,7 @@ func _process(delta: float) -> void:
 		area_label.text = area.status_text() if area else ""
 	if hud_label.visible:
 		var role := "Host" if multiplayer.is_server() else "Client"
-		hud_label.text = "%s  |  Players: %d  |  WASD move/drive  Space jump/handbrake  Shift boost  |  E grab part/drive  LMB place  RMB take  Q rotate  |  R flip vehicle  Esc mouse" \
+		hud_label.text = "%s  |  Players: %d  |  WASD move/drive  Space jump/handbrake  Shift boost  |  E grab part/loot/drive  LMB place/throw  RMB take  Q rotate  |  R flip vehicle  Esc mouse" \
 				% [role, players.get_child_count()]
 
 
