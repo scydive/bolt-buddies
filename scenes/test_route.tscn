@@ -1,0 +1,245 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/level.gd" id="1_area"]
+[ext_resource type="Shader" path="res://shaders/grid_ground.gdshader" id="2_ground"]
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_ground"]
+shader = ExtResource("2_ground")
+shader_parameter/color_a = Color(0.7, 0.6, 0.4, 1)
+shader_parameter/color_b = Color(0.63, 0.53, 0.35, 1)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_a"]
+size = Vector3(240, 20, 60)
+
+[sub_resource type="BoxMesh" id="BoxMesh_a"]
+size = Vector3(240, 20, 60)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_b"]
+size = Vector3(240, 20, 168)
+
+[sub_resource type="BoxMesh" id="BoxMesh_b"]
+size = Vector3(240, 20, 168)
+
+[sub_resource type="PlaneMesh" id="PlaneMesh_water2"]
+size = Vector2(240, 14)
+
+[sub_resource type="CylinderShape3D" id="CylinderShape3D_log"]
+height = 16.0
+radius = 0.35
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_log"]
+top_radius = 0.35
+bottom_radius = 0.35
+height = 16.0
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_log"]
+albedo_color = Color(0.5, 0.33, 0.2, 1)
+roughness = 0.9
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_ramp"]
+size = Vector3(14, 0.4, 8)
+
+[sub_resource type="BoxMesh" id="BoxMesh_ramp"]
+size = Vector3(14, 0.4, 8)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_ramp"]
+albedo_color = Color(0.95, 0.55, 0.2, 1)
+
+[sub_resource type="PlaneMesh" id="PlaneMesh_water"]
+size = Vector2(240, 22)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_water"]
+albedo_color = Color(0.2, 0.45, 0.85, 1)
+roughness = 0.2
+
+[sub_resource type="BoxMesh" id="BoxMesh_line"]
+size = Vector3(30, 0.04, 1)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_line"]
+albedo_color = Color(0.95, 0.95, 0.95, 1)
+
+[sub_resource type="BoxMesh" id="BoxMesh_pad"]
+size = Vector3(12, 0.06, 12)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_pad"]
+albedo_color = Color(1, 0.85, 0.2, 1)
+emission_enabled = true
+emission = Color(1, 0.75, 0.1, 1)
+emission_energy_multiplier = 0.4
+
+[sub_resource type="BoxMesh" id="BoxMesh_post"]
+size = Vector3(0.5, 5, 0.5)
+
+[sub_resource type="BoxMesh" id="BoxMesh_bar"]
+size = Vector3(13.5, 0.6, 0.5)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_post"]
+albedo_color = Color(0.9, 0.2, 0.25, 1)
+
+[node name="TestRoute" type="Node3D"]
+script = ExtResource("1_area")
+level_name = "Test Route"
+
+[node name="StartLine" type="Node3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 40)
+
+[node name="Stripe" type="MeshInstance3D" parent="StartLine"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.02, 0)
+mesh = SubResource("BoxMesh_line")
+surface_material_override/0 = SubResource("StandardMaterial3D_line")
+
+[node name="Sign" type="Label3D" parent="StartLine"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 6, 0)
+billboard = 1
+modulate = Color(1, 0.95, 0.6, 1)
+pixel_size = 0.015
+text = "TEST ROUTE"
+font_size = 160
+outline_size = 32
+
+[node name="StartSpot" type="Node3D" parent="."]
+transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 0, 1, 52)
+
+[node name="Ramp" type="StaticBody3D" parent="."]
+position = Vector3(0, 1, 3.86)
+rotation_degrees = Vector3(15, 0, 0)
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Ramp"]
+shape = SubResource("BoxShape3D_ramp")
+
+[node name="Mesh" type="MeshInstance3D" parent="Ramp"]
+mesh = SubResource("BoxMesh_ramp")
+surface_material_override/0 = SubResource("StandardMaterial3D_ramp")
+
+[node name="Water" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -14, -10)
+mesh = SubResource("PlaneMesh_water")
+surface_material_override/0 = SubResource("StandardMaterial3D_water")
+
+[node name="FarSideA" type="StaticBody3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -10, -50)
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="FarSideA"]
+shape = SubResource("BoxShape3D_a")
+
+[node name="Mesh" type="MeshInstance3D" parent="FarSideA"]
+mesh = SubResource("BoxMesh_a")
+surface_material_override/0 = SubResource("ShaderMaterial_ground")
+
+[node name="Ramp2" type="StaticBody3D" parent="."]
+position = Vector3(0, 1, -76.14)
+rotation_degrees = Vector3(15, 0, 0)
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Ramp2"]
+shape = SubResource("BoxShape3D_ramp")
+
+[node name="Mesh" type="MeshInstance3D" parent="Ramp2"]
+mesh = SubResource("BoxMesh_ramp")
+surface_material_override/0 = SubResource("StandardMaterial3D_ramp")
+
+[node name="Water2" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -14, -86)
+mesh = SubResource("PlaneMesh_water2")
+surface_material_override/0 = SubResource("StandardMaterial3D_water")
+
+[node name="FarSideB" type="StaticBody3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -10, -176)
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="FarSideB"]
+shape = SubResource("BoxShape3D_b")
+
+[node name="Mesh" type="MeshInstance3D" parent="FarSideB"]
+mesh = SubResource("BoxMesh_b")
+surface_material_override/0 = SubResource("ShaderMaterial_ground")
+
+[node name="Checkpoints" type="Node3D" parent="."]
+
+[node name="Gate1" type="Node3D" parent="Checkpoints"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, -35)
+
+[node name="Gate2" type="Node3D" parent="Checkpoints"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, -125)
+
+[node name="Logs" type="Node3D" parent="."]
+
+[node name="Log1" type="StaticBody3D" parent="Logs"]
+transform = Transform3D(0, -1, 0, 1, 0, 0, 0, 0, 1, 3, -0.15, -140)
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Logs/Log1"]
+shape = SubResource("CylinderShape3D_log")
+
+[node name="Mesh" type="MeshInstance3D" parent="Logs/Log1"]
+mesh = SubResource("CylinderMesh_log")
+surface_material_override/0 = SubResource("StandardMaterial3D_log")
+
+[node name="Log2" type="StaticBody3D" parent="Logs"]
+transform = Transform3D(0, -1, 0, 1, 0, 0, 0, 0, 1, -3, -0.15, -148)
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Logs/Log2"]
+shape = SubResource("CylinderShape3D_log")
+
+[node name="Mesh" type="MeshInstance3D" parent="Logs/Log2"]
+mesh = SubResource("CylinderMesh_log")
+surface_material_override/0 = SubResource("StandardMaterial3D_log")
+
+[node name="Log3" type="StaticBody3D" parent="Logs"]
+transform = Transform3D(0, -1, 0, 1, 0, 0, 0, 0, 1, 3, -0.15, -156)
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Logs/Log3"]
+shape = SubResource("CylinderShape3D_log")
+
+[node name="Mesh" type="MeshInstance3D" parent="Logs/Log3"]
+mesh = SubResource("CylinderMesh_log")
+surface_material_override/0 = SubResource("StandardMaterial3D_log")
+
+[node name="Log4" type="StaticBody3D" parent="Logs"]
+transform = Transform3D(0, -1, 0, 1, 0, 0, 0, 0, 1, -3, -0.15, -164)
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Logs/Log4"]
+shape = SubResource("CylinderShape3D_log")
+
+[node name="Mesh" type="MeshInstance3D" parent="Logs/Log4"]
+mesh = SubResource("CylinderMesh_log")
+surface_material_override/0 = SubResource("StandardMaterial3D_log")
+
+[node name="Log5" type="StaticBody3D" parent="Logs"]
+transform = Transform3D(0, -1, 0, 1, 0, 0, 0, 0, 1, 3, -0.15, -172)
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Logs/Log5"]
+shape = SubResource("CylinderShape3D_log")
+
+[node name="Mesh" type="MeshInstance3D" parent="Logs/Log5"]
+mesh = SubResource("CylinderMesh_log")
+surface_material_override/0 = SubResource("StandardMaterial3D_log")
+
+[node name="Finish" type="Node3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, -205)
+
+[node name="Pad" type="MeshInstance3D" parent="Finish"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.03, 0)
+mesh = SubResource("BoxMesh_pad")
+surface_material_override/0 = SubResource("StandardMaterial3D_pad")
+
+[node name="PostLeft" type="MeshInstance3D" parent="Finish"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -6.5, 2.5, 6)
+mesh = SubResource("BoxMesh_post")
+surface_material_override/0 = SubResource("StandardMaterial3D_post")
+
+[node name="PostRight" type="MeshInstance3D" parent="Finish"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 6.5, 2.5, 6)
+mesh = SubResource("BoxMesh_post")
+surface_material_override/0 = SubResource("StandardMaterial3D_post")
+
+[node name="Bar" type="MeshInstance3D" parent="Finish"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 5, 6)
+mesh = SubResource("BoxMesh_bar")
+surface_material_override/0 = SubResource("StandardMaterial3D_post")
+
+[node name="Label" type="Label3D" parent="Finish"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 7, 6)
+billboard = 1
+modulate = Color(1, 0.95, 0.6, 1)
+pixel_size = 0.012
+text = "FINISH"
+font_size = 140
+outline_size = 28

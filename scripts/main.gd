@@ -18,9 +18,8 @@ const PLAYER_SCENE := preload("res://scenes/player.tscn")
 @onready var area_label: Label = $UI/AreaLabel
 @onready var banner: Label = $UI/Banner
 
-## How long the "AREA CLEARED" banner stays up (seconds).
-const BANNER_TIME := 5.0
 var _banner_left := 0.0
+var _results: ResultsScreen
 
 
 func _ready() -> void:
@@ -37,8 +36,15 @@ func _ready() -> void:
 	hud_label.hide()
 	area_label.hide()
 	banner.hide()
-	for area: ChallengeArea in get_tree().get_nodes_in_group("challenge_areas"):
-		area.announced.connect(_show_banner)
+	_results = ResultsScreen.new()
+	$UI.add_child(_results)
+	$UI.move_child(_results, menu.get_index()) # Under the menu.
+	var level := _level()
+	if level:
+		level.announced.connect(_show_banner)
+		level.finished.connect(_on_level_finished)
+		level.restarted.connect(_results.hide)
+		_results.drive_again_pressed.connect(level.restart)
 	_handle_command_line()
 
 
@@ -46,9 +52,8 @@ func _process(delta: float) -> void:
 	_banner_left -= delta
 	banner.visible = _banner_left > 0.0
 	if area_label.visible:
-		# Only one area so far; later this shows the area the crew is in.
-		var area := get_tree().get_first_node_in_group("challenge_areas") as ChallengeArea
-		area_label.text = area.status_text() if area else ""
+		var level := _level()
+		area_label.text = level.status_text() if level else ""
 	if hud_label.visible:
 		var role := "Host" if multiplayer.is_server() else "Client"
 		hud_label.text = "%s  |  Players: %d  |  WASD move/drive  Space jump/handbrake  Shift boost  |  E grab part/loot/drive  LMB place/throw  RMB take  Q rotate  |  R flip vehicle  Esc mouse" \
@@ -89,9 +94,33 @@ func _enter_game() -> void:
 	area_label.show()
 
 
-func _show_banner(text: String) -> void:
+func _input(event: InputEvent) -> void:
+	# Tab: show or hide the results again after finishing.
+	if event is InputEventKey and event.pressed and not event.echo \
+			and event.physical_keycode == KEY_TAB:
+		var level := _level()
+		if level and level.done and not menu.visible:
+			if _results.visible:
+				_results.hide()
+			else:
+				_on_level_finished(level.last_results)
+			get_viewport().set_input_as_handled()
+
+
+func _level() -> Level:
+	return get_tree().get_first_node_in_group("levels") as Level
+
+
+func _show_banner(text: String, seconds: float) -> void:
 	banner.text = text
-	_banner_left = BANNER_TIME
+	_banner_left = seconds
+
+
+func _on_level_finished(results: Dictionary) -> void:
+	if menu.visible:
+		return
+	_results.show_results(_level().level_name, results, multiplayer.is_server())
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE # To click the buttons.
 
 
 # --- Host only --------------------------------------------------------------

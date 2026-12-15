@@ -100,7 +100,7 @@ var boosting := false
 ## 0.5 for a bump and 1 or more for a crash. `at` is in world space.
 signal crashed(strength: float, at: Vector3)
 ## Host: where the vehicle is put back when it falls off the map.
-## A challenge area moves this to its checkpoint.
+## The level moves this to its last checkpoint.
 var respawn_transform: Transform3D
 
 var _throttle := 0.0
@@ -205,6 +205,11 @@ func request_reset() -> void:
 		_reset_upright()
 	else:
 		_rpc_request_reset.rpc_id(1)
+
+
+## Host: put the vehicle back at respawn_transform (the last checkpoint).
+func reset_to_checkpoint() -> void:
+	_teleport(respawn_transform)
 
 
 ## The driver calls this every physics tick.
@@ -314,10 +319,17 @@ func _simulate(delta: float) -> void:
 		_teleport(respawn_transform)
 
 
-func _air_control(delta: float) -> void:
+## Host: is any wheel on the ground?
+func is_grounded() -> bool:
 	for child in get_children():
 		if child is VehicleWheel3D and child.is_in_contact():
-			return
+			return true
+	return false
+
+
+func _air_control(delta: float) -> void:
+	if is_grounded():
+		return
 	# Turn towards upright, and slow down flipping and rolling (not turning).
 	var tilt_axis := global_basis.y.cross(Vector3.UP) # Length is sin(tilt angle).
 	var yaw_spin := Vector3.UP * angular_velocity.dot(Vector3.UP)

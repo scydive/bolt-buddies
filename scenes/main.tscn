@@ -5,7 +5,7 @@
 [ext_resource type="PackedScene" path="res://scenes/vehicle.tscn" id="3_vehicle"]
 [ext_resource type="Script" path="res://scripts/menu.gd" id="4_menu"]
 [ext_resource type="PackedScene" path="res://scenes/part_bin.tscn" id="5_bin"]
-[ext_resource type="PackedScene" path="res://scenes/area_1.tscn" id="6_area1"]
+[ext_resource type="PackedScene" path="res://scenes/test_route.tscn" id="6_level"]
 [ext_resource type="Script" path="res://scripts/loot_manager.gd" id="7_lootmgr"]
 [ext_resource type="Script" path="res://scripts/loot.gd" id="8_loot"]
 
@@ -129,9 +129,7 @@ shape = SubResource("BoxShape3D_crate")
 mesh = SubResource("BoxMesh_crate")
 surface_material_override/0 = SubResource("StandardMaterial3D_props")
 
-[node name="Areas" type="Node3D" parent="."]
-
-[node name="Area1" parent="Areas" instance=ExtResource("6_area1")]
+[node name="Level" parent="." instance=ExtResource("6_level")]
 position = Vector3(0, 0, -70)
 
 [node name="Loot" type="Node3D" parent="."]
@@ -166,6 +164,21 @@ kind = 1
 position = Vector3(9, 0.5, -106)
 script = ExtResource("8_loot")
 kind = 2
+
+[node name="GoldBar4" type="RigidBody3D" parent="Loot"]
+position = Vector3(12, 0.3, -175)
+script = ExtResource("8_loot")
+kind = 0
+
+[node name="Gem2" type="RigidBody3D" parent="Loot"]
+position = Vector3(-14, 0.5, -205)
+script = ExtResource("8_loot")
+kind = 2
+
+[node name="Crate3" type="RigidBody3D" parent="Loot"]
+position = Vector3(16, 0.5, -230)
+script = ExtResource("8_loot")
+kind = 1
 
 [node name="PartBins" type="Node3D" parent="."]
 

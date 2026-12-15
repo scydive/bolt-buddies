@@ -43,20 +43,41 @@ func _physics_process(delta: float) -> void:
 		_rpc_snapshot.rpc(Network.get_time(), indexes, positions, rotations)
 
 
-## What the loot on board `vehicle` is worth: loot lying in its build area, and
-## loot carried by players riding it.
+## What the loot on board `vehicle` is worth (see on_board()).
 func value_on_board(vehicle: Vehicle) -> int:
 	var total := 0
+	for loot in on_board(vehicle):
+		total += loot.value()
+	return total
+
+
+## The loot on board `vehicle`: lying in its build area, or carried by players riding it.
+func on_board(vehicle: Vehicle) -> Array[Loot]:
+	var found: Array[Loot] = []
 	var vehicle_path := str(vehicle.get_path())
 	var players := get_tree().current_scene.get_node_or_null("Players")
 	for loot in _loot:
 		if loot.carrier_id != 0:
 			var carrier := players.get_node_or_null(str(loot.carrier_id)) if players else null
 			if carrier and carrier.sync_frame == vehicle_path:
-				total += loot.value()
+				found.append(loot)
 		elif vehicle.holds(loot.global_position):
-			total += loot.value()
-	return total
+			found.append(loot)
+	return found
+
+
+## Host: put every loot back where it started (the level starts over).
+func reset_all() -> void:
+	_rpc_reset_all.rpc()
+
+
+## Host: the vehicle is about to jump from `from` to `to` (a regroup); take the
+## loot lying on it along.
+func move_with_vehicle(vehicle: Vehicle, from: Transform3D, to: Transform3D) -> void:
+	for loot in on_board(vehicle):
+		if loot.carrier_id == 0:
+			loot.global_transform = to * (from.affine_inverse() * loot.global_transform)
+			loot.reset_physics_interpolation()
 
 
 ## The loot this player carries, or null.
@@ -102,6 +123,12 @@ func _on_player_joined(peer_id: int) -> void:
 func _on_player_left(peer_id: int) -> void:
 	for loot in _loot:
 		loot.drop_from(peer_id)
+
+
+@rpc("authority", "call_local", "reliable")
+func _rpc_reset_all() -> void:
+	for loot in _loot:
+		loot.go_home()
 
 
 @rpc("authority", "call_remote", "reliable")

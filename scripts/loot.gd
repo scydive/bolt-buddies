@@ -32,6 +32,13 @@ const LOOT_MASK := 1 | 8 | 16
 ## How close a player must be to pick it up (m).
 const REACH := 2.0
 const FALL_RESET_HEIGHT := -20.0
+## Cargo grip: loot touching a vehicle (or loot on it) is pulled towards moving
+## with it, at most this hard (m/s², on top of friction), while the vehicle has
+## wheels on the ground. Speeding up, braking and turning then keep it on board,
+## but jumps, crashes and hard bumps (much bigger than this) still throw it off.
+const GRIP_MAX_ACCEL := 5.0
+## How quickly the grip matches the vehicle's speed (1/s).
+const GRIP_RATE := 12.0
 
 @export var kind: Kind = Kind.GOLD_BAR
 
@@ -53,6 +60,8 @@ func _ready() -> void:
 	collision_layer = LOOT_LAYER
 	collision_mask = LOOT_MASK
 	continuous_cd = true # Thrown loot is small and fast; don't let it pass through walls.
+	contact_monitor = true # For the cargo grip.
+	max_contacts_reported = 4
 	freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC
 	var material := PhysicsMaterial.new()
 	# Grippy: normal driving (about 1 g of speeding up) shouldn't slide it off the
@@ -129,7 +138,7 @@ func request_release(position_: Vector3, velocity: Vector3, frame: Vehicle) -> v
 
 # --- Every tick ------------------------------------------------------------------
 
-func _physics_process(_delta: float) -> void:
+func _physics_process(delta: float) -> void:
 	var simulating := not multiplayer.has_multiplayer_peer() or multiplayer.is_server()
 	# Only the host simulates; clients (and anything carried) just get placed.
 	var should_freeze := carrier_id != 0 or not simulating
@@ -140,8 +149,37 @@ func _physics_process(_delta: float) -> void:
 	if simulating:
 		if global_position.y < FALL_RESET_HEIGHT:
 			_reset_home()
+		elif not freeze:
+			_grip(delta)
 	else:
 		_play_back()
+
+
+## Host: if we lie on a vehicle, help friction keep us moving with it.
+func _grip(delta: float) -> void:
+	var vehicle: Vehicle = null
+	for body in get_colliding_bodies():
+		if body is Vehicle:
+			vehicle = body
+		elif body is Loot and vehicle == null:
+			vehicle = _vehicle_under(body)
+		if vehicle:
+			break
+	if vehicle == null or not vehicle.is_grounded() or not vehicle.holds(global_position):
+		return
+	var offset := global_position - vehicle.global_position
+	var target := vehicle.linear_velocity + vehicle.angular_velocity.cross(offset)
+	var change := target - linear_velocity
+	change.y = 0.0 # Sideways only: don't glue it down, so bumps still bounce it.
+	var accel := (change * GRIP_RATE).limit_length(GRIP_MAX_ACCEL)
+	linear_velocity += accel * delta
+
+
+static func _vehicle_under(loot: Loot) -> Vehicle:
+	for body in loot.get_colliding_bodies():
+		if body is Vehicle:
+			return body
+	return null
 
 
 func _process(_delta: float) -> void:
@@ -157,6 +195,19 @@ func _process(_delta: float) -> void:
 func _carrier() -> Node:
 	var players := get_tree().current_scene.get_node_or_null("Players")
 	return players.get_node_or_null(str(carrier_id)) if players else null
+
+
+## Back to where it started, put down if someone carried it (every machine).
+func go_home() -> void:
+	if carrier_id != 0:
+		carrier_id = 0
+		_shape.disabled = false
+		physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_INHERIT
+	_snapshots.clear()
+	if multiplayer.is_server():
+		freeze = false
+		sleeping = false
+	_reset_home()
 
 
 func _reset_home() -> void:

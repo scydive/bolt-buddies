@@ -108,6 +108,8 @@ var _shake := 0.0
 var _driving: Vehicle = null
 ## The vehicle we're standing on (or jumping above), or null.
 var _riding: Vehicle = null
+## The vehicle we ride was just put somewhere else (see _carry_with_vehicle()).
+var _ride_teleported := false
 ## The vehicle's pose last tick, to work out how far it moved since.
 var _ride_frame := Transform3D.IDENTITY
 ## How fast the vehicle carried us last tick (world space). Kept when we leave.
@@ -212,6 +214,18 @@ func _respawn() -> void:
 		spawn = point.global_position
 	spawn += Vector3(randf_range(-0.75, 0.75), 0.0, randf_range(-0.75, 0.75))
 	_teleport(spawn)
+
+
+## The crew regrouped at the last checkpoint (see Level): unless we're on the
+## vehicle (we come along with it), go stand next to where it was put.
+func respawn_at_checkpoint() -> void:
+	if _driving or _riding:
+		return
+	var vehicle := get_tree().get_first_node_in_group("vehicles") as Vehicle
+	if vehicle == null:
+		return
+	var spawn := vehicle.respawn_transform * vehicle.exit_point.position + Vector3.UP * 0.5
+	_teleport(spawn + Vector3(randf_range(-0.75, 0.75), 0.0, randf_range(-0.75, 0.75)))
 
 
 func _teleport(target: Vector3) -> void:
@@ -371,6 +385,11 @@ func _handle_vehicle_keys() -> void:
 		if target:
 			target.request_reset()
 
+	if Input.is_action_just_pressed("regroup"):
+		var level := get_tree().get_first_node_in_group("levels") as Level
+		if level:
+			level.request_regroup()
+
 
 func _loot_manager() -> LootManager:
 	return get_tree().current_scene.get_node_or_null("Loot") as LootManager
@@ -438,6 +457,10 @@ func _carry_with_vehicle(delta: float) -> void:
 	# come along, but don't count it as speed (it would fling us away later).
 	if moved.length() < TELEPORT_DISTANCE:
 		_ride_velocity = moved / delta
+	else:
+		# The vehicle's collision only moves there next tick: don't look for
+		# it under us until then, or we'd think we fell off.
+		_ride_teleported = true
 
 	var spin := wrapf(_yaw_of(new_frame) - _yaw_of(_ride_frame), -PI, PI)
 	_camera_yaw += spin
@@ -614,6 +637,9 @@ func _stop_riding() -> void:
 
 ## Decide whether we're on a vehicle, based on what's below us.
 func _update_riding() -> void:
+	if _ride_teleported:
+		_ride_teleported = false
+		return
 	if is_on_floor():
 		# Look straight down. (Godot's slide collisions can skip the floor on
 		# ticks where we're walking, so we don't rely on them.)

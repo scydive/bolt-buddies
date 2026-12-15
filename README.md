@@ -63,21 +63,29 @@ Your Godot .NET build opens this project fine; GDScript works in both builds.
 - Loot (gold bars $10, crates $25, big gems $50) is real physics, simulated by the host and streamed to everyone
   like the vehicle. Walk up and press **E** to lift it over your head. **E** again puts it down in front of you,
   **left-click** throws it. Getting launched makes you drop it.
-- Loot on the bed or built parts counts as on board (the HUD shows the total). It grips well enough to stay put
-  while driving normally, but jumps, crashes and hard bumps will throw it off: build walls.
+- Loot on the bed or built parts counts as on board (the HUD shows the total). A little "cargo grip" (on top of
+  friction, only while the wheels are on the ground) keeps it put through speeding up, braking and turning. Jumps,
+  crashes and hard bumps still throw it off: build walls.
 - Dropping and throwing are sent relative to the vehicle you ride, so loot lands where you meant even at speed.
-- Loot that falls off the map goes back to where it started. Clearing an area shows the loot you brought.
+- Loot that falls off the map goes back to where it started. The results screen shows the loot you brought home.
 
-**Week 3: challenge area 1, "The Gap" (in progress)**
-- A canyon cuts across the map past the start line, with a jump ramp at its edge and a finish pad on the far side.
-- Cross the start line to start the timer. Drive onto the finish pad with **everyone on board** (riding or driving)
-  to clear the area. The HUD lists anyone who's still missing.
-- The bare vehicle falls just short. A Booster on the back (hold **Shift**) gets you over. After the first fall, the
-  HUD shows a hint.
-- Fall in and the vehicle (and anyone riding it) is put back behind the start line for a fresh try. A player who falls
-  on their own comes back next to the vehicle.
-- In the air the vehicle levels itself out, so jumps land on the wheels. Boosters stop pushing above 24 m/s.
-- The host decides when a run starts and when the area is cleared. Late joiners get the current state.
+**Level flow (done)**
+- A level is a route: start line, checkpoint gates, finish pad. The test route has two of them: the canyon jump,
+  checkpoint 1, a smaller ditch jump, checkpoint 2, a field of logs (they shake loose cargo), then the finish.
+- Cross the start line to start the clock. Drive through a gate and it turns green: falling off from then on puts
+  the vehicle (and anyone riding it) back just past that gate, and the clock keeps running. There's no failing.
+- Before the first checkpoint, falling or driving back over the start line ends the run, so every try from the
+  start gets a fresh clock.
+- **T** regroups the crew: the vehicle and everyone not riding it go back to the last checkpoint (loot lying on the
+  vehicle comes along). Use it when stuck, or when someone got left behind.
+- Drive onto the finish pad with **everyone on board** (riding or driving). The HUD lists anyone still missing.
+- The results screen shows your time (and best), the loot brought home per kind and its total, falls and
+  checkpoints. The host gets **Drive again**, which puts the vehicle, the crew and all loot back at the start (the
+  vehicle keeps its parts). **Tab** shows or hides the results.
+- In the air the vehicle levels itself out, so jumps land on the wheels. Boosters stop pushing above 24 m/s. The bare
+  vehicle falls just short of the canyon; a Booster on the back (hold **Shift**) gets you over.
+- The host decides when a run starts, which checkpoint was reached and when the level is finished. Late joiners get
+  the current state, results included.
 
 ## Controls
 
@@ -87,6 +95,8 @@ Your Godot .NET build opens this project fine; GDScript works in both builds.
 | Space | Jump, or handbrake when driving |
 | E | Take the driver seat (stand near it) or get out; grab a part from a bin; pick up loot, or put it down in front of you |
 | R | Flip the vehicle back onto its wheels |
+| T | Regroup: the vehicle and the crew go back to the last checkpoint |
+| Tab | Show or hide the results after finishing a level |
 | Left mouse | Place the part you're holding, or throw the loot you're carrying |
 | Right mouse | Take a part off the vehicle, or put away the part you're holding |
 | Q | Rotate the part you're holding |
@@ -131,8 +141,9 @@ scripts/bean_body.gd     The bean character: shapes, procedural animation, visua
 scripts/loot.gd          A piece of loot: physics, carrying, network playback
 scripts/loot_manager.gd  All loot in a level ("Loot" node): snapshots, what's on board
 scripts/effects.gd       Particle effects: sparks, puffs, dust, booster trail, splash, confetti
-scripts/challenge_area.gd  A challenge area: start line, finish zone, timer, "everyone on board" check
-scenes/area_1.tscn       Area 1, The Gap: ramp, canyon, far side and finish pad
+scripts/level.gd         A level: start line, checkpoints, finish, clock, regroup, results ("everyone on board")
+scripts/results_screen.gd  The results panel shown at the finish
+scenes/test_route.tscn   The test route: two jumps, two checkpoints, logs, finish pad
 scripts/menu.gd          Menu UI
 shaders/grid_ground.gdshader  Checkerboard ground
 ```
@@ -163,9 +174,12 @@ shaders/grid_ground.gdshader  Checkerboard ground
 | 1 | world | Ground, props, ramps |
 | 2 | players | Player characters (they don't collide with each other) |
 | 3 | walkable | Each vehicle's invisible "Walkable" body that players stand on |
-| 4 | vehicles | Vehicle physics bodies (they only collide with the world) |
+| 4 | vehicles | Vehicle physics bodies (they only collide with the world and loot) |
+| 5 | loot | Loot (hits the world, vehicles and other loot) |
 
 ## Next up
 
-- **Week 3, continued: more challenge areas**, each needing a different build, with a gate that opens when the
-  previous area is cleared.
+1. **Unlocks:** the loot you bring home goes into a bank (saved between sessions) and buys new part types.
+2. **Spare-part crates** along the route, so the crew can repair and rebuild in the field.
+3. **Level 1:** a terrain generator plus modular obstacle pieces, for a long meadow route (with The Gap in it).
+4. Levels 2 and 3 if there's time.
