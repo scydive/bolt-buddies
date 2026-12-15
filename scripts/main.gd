@@ -77,7 +77,7 @@ func _process(delta: float) -> void:
 		area_label.text = level.status_text() if level else ""
 	if hud_label.visible:
 		var role := "Host" if multiplayer.is_server() else "Client"
-		hud_label.text = "%s  |  Players: %d  |  Bank: $%d  |  WASD move/drive  Space jump/brake  Shift boost  |  E grab/drive/buy  LMB place/throw  RMB take  Q rotate  |  R flip  T regroup  V view" \
+		hud_label.text = "%s  |  Players: %d  |  Bank: $%d  |  WASD move/drive  Space jump/brake  Shift boost  |  E grab/drive/buy  LMB place/throw  RMB take  Q rotate  |  R flip  T regroup  V view  1-3 tools" \
 				% [role, players.get_child_count(), Progress.bank]
 
 
@@ -140,6 +140,9 @@ func _load_level(index: int) -> void:
 	if old:
 		remove_child(old)
 		old.queue_free()
+	var ropes := Ropes.find(get_tree())
+	if ropes and multiplayer.is_server():
+		ropes.clear_all() # They were tied to things in the old level.
 	var level := (load(LEVELS[index].scene) as PackedScene).instantiate() as Level
 	level.name = "Level" # Same path on every machine, for messages.
 	level.position = LEVEL_OFFSET

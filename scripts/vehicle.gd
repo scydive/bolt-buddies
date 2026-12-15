@@ -224,6 +224,39 @@ func repair() -> void:
 	_rpc_all_parts.rpc(list)
 
 
+## Fix one part's dents (the wrench). Anyone may ask; the host checks.
+func request_repair_part(cell: Vector3i) -> void:
+	if multiplayer.is_server():
+		_try_repair_part(cell, multiplayer.get_unique_id())
+	else:
+		_rpc_request_repair_part.rpc_id(1, cell)
+
+
+func is_part_damaged(cell: Vector3i) -> bool:
+	return parts.has(cell) and parts[cell].chunks != Parts.FULL_CHUNKS[parts[cell].type]
+
+
+func _try_repair_part(cell: Vector3i, peer_id: int) -> void:
+	if not is_part_damaged(cell):
+		return
+	var players := get_tree().current_scene.get_node_or_null("Players")
+	var player := players.get_node_or_null(str(peer_id)) as Node3D if players else null
+	var at := frame_transform * Parts.cell_to_local(cell)
+	if player == null or player.global_position.distance_to(at) > Tools.REACH + 2.0:
+		return
+	_rpc_part_repaired.rpc(cell)
+
+
+@rpc("authority", "call_local", "reliable")
+func _rpc_part_repaired(cell: Vector3i) -> void:
+	if not parts.has(cell):
+		return
+	var part: Dictionary = parts[cell]
+	_add_part(cell, part.type, part.rot, Parts.FULL_CHUNKS[part.type])
+	_on_parts_changed()
+	Effects.confetti(get_global_transform_interpolated() * Parts.cell_to_local(cell))
+
+
 ## Host: put the vehicle back at respawn_transform (the last checkpoint).
 func reset_to_checkpoint() -> void:
 	_teleport(respawn_transform)
@@ -732,6 +765,11 @@ func _rpc_driver_input(throttle: float, steer: float, handbrake: bool, boost: bo
 @rpc("any_peer", "call_remote", "reliable")
 func _rpc_request_place(cell: Vector3i, type: int, rotation_steps: int) -> void:
 	_try_place(cell, type, rotation_steps, multiplayer.get_remote_sender_id())
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_request_repair_part(cell: Vector3i) -> void:
+	_try_repair_part(cell, multiplayer.get_remote_sender_id())
 
 
 @rpc("any_peer", "call_remote", "reliable")

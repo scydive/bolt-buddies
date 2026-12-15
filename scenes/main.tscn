@@ -5,6 +5,7 @@
 [ext_resource type="PackedScene" path="res://scenes/vehicle.tscn" id="3_vehicle"]
 [ext_resource type="Script" path="res://scripts/menu.gd" id="4_menu"]
 [ext_resource type="PackedScene" path="res://scenes/part_bin.tscn" id="5_bin"]
+[ext_resource type="Script" path="res://scripts/ropes.gd" id="9_ropes"]
 
 [sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_sky"]
 sky_top_color = Color(0.25, 0.47, 0.88, 1)
@@ -170,6 +171,9 @@ position = Vector3(1, 1, 10)
 
 [node name="Spawn4" type="Marker3D" parent="SpawnPoints" groups=["spawn_points"]]
 position = Vector3(3, 1, 10)
+
+[node name="Ropes" type="Node3D" parent="."]
+script = ExtResource("9_ropes")
 
 [node name="Players" type="Node3D" parent="."]
 

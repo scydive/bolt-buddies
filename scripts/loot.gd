@@ -139,6 +139,39 @@ func request_release(position_: Vector3, velocity: Vector3, frame: Vehicle) -> v
 		_rpc_request_release.rpc_id(1, path, position_, velocity)
 
 
+## The grabber: yank this towards the player who asked.
+func request_yank() -> void:
+	if multiplayer.is_server():
+		_try_yank(multiplayer.get_unique_id())
+	else:
+		_rpc_request_yank.rpc_id(1)
+
+
+func _try_yank(peer_id: int) -> void:
+	var player := _player(peer_id)
+	if player == null or carrier_id != 0:
+		return
+	var to := player.global_position + Vector3.UP * 1.0 - global_position
+	if to.length() > Tools.GRAB_REACH + 2.0:
+		return
+	# Up in an arc towards their chest: fast enough to arrive, not to knock them over.
+	var flat := Vector3(to.x, 0.0, to.z)
+	linear_velocity = flat.normalized() * clampf(flat.length() * 1.1, 3.0, 11.0) \
+			+ Vector3.UP * (3.0 + maxf(to.y, 0.0) * 1.5)
+	angular_velocity = Vector3(randf_range(-3, 3), randf_range(-3, 3), randf_range(-3, 3))
+	sleeping = false
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_request_yank() -> void:
+	_try_yank(multiplayer.get_remote_sender_id())
+
+
+func _player(peer_id: int) -> Node3D:
+	var players := get_tree().current_scene.get_node_or_null("Players")
+	return players.get_node_or_null(str(peer_id)) as Node3D if players else null
+
+
 # --- Every tick ------------------------------------------------------------------
 
 func _physics_process(delta: float) -> void:

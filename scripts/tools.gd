@@ -1,0 +1,94 @@
+class_name Tools
+## The hand tools every player carries: pick one with 1, 2 or 3 (the same key
+## again puts it away). Hands full of a part or loot? Then the tool waits.
+##
+##   ROPE     Click something to tie a rope to it, and walk off with the other
+##            end (you can drag things that way). Click something else to tie
+##            that end too. Right-click a rope to untie it (or let go of the end
+##            you hold). See ropes.gd.
+##   WRENCH   Hold the left button on a dented part of the vehicle to fix it.
+##   GRABBER  Click loot up to GRAB_REACH away to yank it towards you.
+
+enum Tool { NONE, ROPE, WRENCH, GRABBER }
+
+const NAMES := {
+	Tool.NONE: "",
+	Tool.ROPE: "Rope",
+	Tool.WRENCH: "Wrench",
+	Tool.GRABBER: "Grabber",
+}
+const HINTS := {
+	Tool.ROPE: "Click something to tie a rope to it  |  Right-click a rope to untie it",
+	Tool.WRENCH: "Hold the left button on a dented part to fix it",
+	Tool.GRABBER: "Click loot to yank it towards you",
+}
+const HOLDING_ROPE_HINT := "Click where to tie the other end  |  Right-click to let go"
+
+## How far away you can use the rope and the wrench (m, from you).
+const REACH := 6.5
+## The grabber reaches further.
+const GRAB_REACH := 14.0
+## Seconds of holding the wrench on a part to fix it.
+const WRENCH_TIME := 1.2
+## Seconds between grabs.
+const GRAB_COOLDOWN := 0.6
+
+const ROPE_COLOR := Color(0.78, 0.62, 0.38)
+
+
+## What the tool looks like in your hand (about real size; it faces -Z).
+static func build_look(tool: int) -> Node3D:
+	var root := Node3D.new()
+	match tool:
+		Tool.ROPE:
+			var coil := TorusMesh.new()
+			coil.inner_radius = 0.1
+			coil.outer_radius = 0.2
+			coil.rings = 16
+			coil.ring_segments = 8
+			for i in 3: # A few loops side by side.
+				root.add_child(_mesh(coil, ROPE_COLOR.darkened(i * 0.08),
+						Transform3D(Basis(Vector3.FORWARD, PI * 0.5), Vector3((i - 1) * 0.05, 0, 0))))
+		Tool.WRENCH:
+			var steel := Color(0.72, 0.74, 0.78)
+			var handle := BoxMesh.new()
+			handle.size = Vector3(0.06, 0.04, 0.42)
+			root.add_child(_mesh(handle, steel, Transform3D(Basis(), Vector3(0, 0, 0.05))))
+			var head := TorusMesh.new()
+			head.inner_radius = 0.035
+			head.outer_radius = 0.085
+			head.rings = 12
+			head.ring_segments = 6
+			root.add_child(_mesh(head, steel, Transform3D(Basis(), Vector3(0, 0, -0.2))))
+			var grip := BoxMesh.new()
+			grip.size = Vector3(0.075, 0.055, 0.16)
+			root.add_child(_mesh(grip, Color(0.85, 0.2, 0.2), Transform3D(Basis(), Vector3(0, 0, 0.2))))
+		Tool.GRABBER:
+			var stick := CylinderMesh.new()
+			stick.top_radius = 0.025
+			stick.bottom_radius = 0.03
+			stick.height = 0.6
+			root.add_child(_mesh(stick, Color(0.95, 0.6, 0.15),
+					Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(0, 0, -0.05))))
+			var claw := BoxMesh.new()
+			claw.size = Vector3(0.035, 0.035, 0.14)
+			for i in 3:
+				var angle := TAU * i / 3.0
+				root.add_child(_mesh(claw, Color(0.3, 0.3, 0.35),
+						Transform3D(Basis(Vector3.FORWARD, angle) * Basis(Vector3.RIGHT, -0.35),
+						Vector3(cos(angle), sin(angle), 0) * 0.04 + Vector3(0, 0, -0.38))))
+			var trigger := BoxMesh.new()
+			trigger.size = Vector3(0.05, 0.09, 0.1)
+			root.add_child(_mesh(trigger, Color(0.3, 0.3, 0.35), Transform3D(Basis(), Vector3(0, -0.05, 0.2))))
+	return root
+
+
+static func _mesh(mesh: Mesh, color: Color, transform: Transform3D) -> MeshInstance3D:
+	var node := MeshInstance3D.new()
+	node.mesh = mesh
+	var material := StandardMaterial3D.new()
+	material.albedo_color = color
+	material.roughness = 0.6
+	node.material_override = material
+	node.transform = transform
+	return node

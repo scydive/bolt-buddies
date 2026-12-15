@@ -185,6 +185,9 @@ func restart() -> void:
 	var manager := _loot_manager()
 	if manager:
 		manager.reset_all()
+	var ropes := Ropes.find(get_tree())
+	if ropes:
+		ropes.clear_all()
 	_rpc_restarted.rpc()
 	_was_past_line = false
 	_was_falling = false

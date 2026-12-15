@@ -55,6 +55,12 @@ const FIRST_PERSON_MIN_PITCH := -1.45
 const FIRST_PERSON_MAX_PITCH := 1.35
 ## Where a held part is shown in first person: in front of the camera, low right.
 const FIRST_PERSON_HELD := Vector3(0.45, -0.4, -1.0)
+## Where a tool is held (in the bean's space, which faces -Z), and in first
+## person (in front of the camera).
+const TOOL_IN_HAND := Vector3(0.42, 0.95, -0.32)
+const FIRST_PERSON_TOOL := Vector3(0.32, -0.3, -0.6)
+## Yanked by a rope this hard (m/s in one tick) knocks us over.
+const ROPE_KNOCK_SPEED := 8.0
 ## Where a held part is shown otherwise: over our head (as in player.tscn).
 const HELD_ABOVE_HEAD := Transform3D(Vector3(0.5, 0, 0), Vector3(0, 0.5, 0), Vector3(0, 0, 0.5), Vector3(0, 2.1, 0))
 ## How quickly the camera moves between the views (higher is faster).
@@ -109,6 +115,10 @@ var held_part := -1:
 		if is_node_ready():
 			_update_held_visuals()
 
+## The hand tool we have out (a Tools.Tool), shown in our hand to everyone.
+## It waits (hidden) while our hands are full of a part or loot.
+var tool := Tools.Tool.NONE
+
 var gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity")
 
 ## Looking through our own eyes (V) instead of over the shoulder. Static, so it
@@ -122,6 +132,13 @@ var _camera_shoulder := CAMERA_SHOULDER
 ## 0 = over the shoulder, 1 = first person; moves smoothly between them.
 var _view_blend := 0.0
 var _aim_dot: Control
+var _tool_label: Label
+## The tool shown in our hand, and what it's showing (to rebuild on change).
+var _tool_holder: Node3D
+var _tool_shown := Tools.Tool.NONE
+var _wrench_progress := 0.0
+var _wrench_cell := Vector3i.ZERO
+var _grab_cooldown := 0.0
 ## 0 = calm, 1 = shaking as hard as it gets.
 var _shake := 0.0
 var _driving: Vehicle = null
@@ -175,6 +192,10 @@ func _enter_tree() -> void:
 func _ready() -> void:
 	add_to_group("players")
 	_apply_player_color()
+	_tool_holder = Node3D.new()
+	_tool_holder.name = "Tool"
+	_tool_holder.position = TOOL_IN_HAND
+	model.add_child(_tool_holder)
 	name_label.text = display_name
 
 	if is_multiplayer_authority():
@@ -271,6 +292,11 @@ func _unhandled_input(event: InputEvent) -> void:
 		_capture_mouse(true)
 	elif event.is_action_pressed("toggle_view"):
 		first_person = not first_person
+	elif event is InputEventKey and event.pressed and not event.echo \
+			and event.physical_keycode >= KEY_1 and event.physical_keycode <= KEY_3:
+		var picked: int = event.physical_keycode - KEY_1 + 1
+		tool = Tools.Tool.NONE if tool == picked else picked # The same key again puts it away.
+		_wrench_progress = 0.0
 	elif event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		_camera_yaw -= event.relative.x * MOUSE_SENSITIVITY
 		var low := FIRST_PERSON_MIN_PITCH if first_person else MIN_PITCH
@@ -320,6 +346,8 @@ func _walk(delta: float) -> void:
 			Vector2(target.x, target.z), accel * delta)
 	velocity.x = horizontal.x
 	velocity.z = horizontal.y
+
+	_apply_rope_pull()
 
 	# On a vehicle, this is our walking relative to it (we were carried above).
 	move_and_slide()
@@ -544,6 +572,11 @@ func _handle_building() -> void:
 		if clicked:
 			_release_loot(carried, true) # Throw it.
 		return # Hands full: no building.
+
+	var active_tool := _active_tool()
+	if active_tool != Tools.Tool.NONE:
+		_use_tool(active_tool, clicked, right_clicked)
+		return # The tool takes the clicks.
 
 	if held_part >= 0 and Input.is_action_just_pressed("rotate_part"):
 		_held_rotation = (_held_rotation + 1) % 4
@@ -782,6 +815,14 @@ func _animate(delta: float) -> void:
 	var carrying := held_part >= 0 or (manager != null and manager.carried_by(name.to_int()) != null)
 	model.update_pose(delta, speed, sync_flags & 1 != 0, _is_driver(), carrying)
 	held_part_holder.visible = not knocked
+	var shown_tool := tool if not carrying and not _is_driver() else Tools.Tool.NONE
+	if shown_tool != _tool_shown:
+		_tool_shown = shown_tool
+		for child in _tool_holder.get_children():
+			child.queue_free()
+		if shown_tool != Tools.Tool.NONE:
+			_tool_holder.add_child(Tools.build_look(shown_tool))
+	_tool_holder.visible = not knocked
 
 
 func _is_driver() -> bool:
@@ -811,7 +852,8 @@ func _update_camera() -> void:
 		camera.cull_mask &= ~BeanBody.OWN_BODY_LAYER
 	else:
 		camera.cull_mask |= BeanBody.OWN_BODY_LAYER
-	_aim_dot.visible = blend > 0.99 and not _driving
+	_aim_dot.visible = (blend > 0.99 or _active_tool() != Tools.Tool.NONE) and not _driving
+	_update_tool_label()
 	var yaw_basis := Basis(Vector3.UP, _camera_yaw)
 	var over_shoulder := Vector3.UP * CAMERA_HEIGHT + yaw_basis * Vector3(_camera_shoulder, 0.0, 0.0)
 	var eyes := Vector3.UP * EYE_HEIGHT + yaw_basis * Vector3(0.0, 0.0, -EYE_FORWARD)
@@ -844,18 +886,33 @@ func _in_first_person() -> bool:
 
 ## Over our head, or (first person) in front of the camera where we can see it.
 func _place_held_part(blend: float) -> void:
-	var in_hand := blend >= 0.5 and not _driving
-	if held_part_holder.top_level != in_hand:
-		held_part_holder.top_level = in_hand
+	var in_view := blend >= 0.5 and not _driving
+	# A held part: in front of us. (Carried loot stays over our head, where it
+	# doesn't block the view: it follows this holder, so leave it up there.)
+	var part_in_hand := in_view and held_part >= 0
+	if held_part_holder.top_level != part_in_hand:
+		held_part_holder.top_level = part_in_hand
 		# We place it every rendered frame ourselves, like the camera.
 		held_part_holder.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF \
-				if in_hand else Node.PHYSICS_INTERPOLATION_MODE_INHERIT
-		if not in_hand:
+				if part_in_hand else Node.PHYSICS_INTERPOLATION_MODE_INHERIT
+		if not part_in_hand:
 			held_part_holder.transform = HELD_ABOVE_HEAD
-	if in_hand:
+	if part_in_hand:
 		held_part_holder.global_transform = camera.global_transform \
 				* Transform3D(Basis.from_euler(Vector3(0.2, -0.5, 0.0)).scaled(Vector3.ONE * 0.4),
 				FIRST_PERSON_HELD)
+	# The tool: in the bean's hand, or in front of the camera.
+	if _tool_holder.top_level != in_view:
+		_tool_holder.top_level = in_view
+		_tool_holder.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF \
+				if in_view else Node.PHYSICS_INTERPOLATION_MODE_INHERIT
+		if not in_view:
+			_tool_holder.transform = Transform3D(Basis(), TOOL_IN_HAND)
+	if in_view:
+		var swing := Basis(Vector3.RIGHT, -0.6) if _wrench_progress > 0.0 \
+				and int(_wrench_progress * 8.0) % 2 == 0 else Basis()
+		_tool_holder.global_transform = camera.global_transform \
+				* Transform3D(Basis.from_euler(Vector3(0.1, 0.25, 0.0)) * swing, FIRST_PERSON_TOOL)
 
 
 ## A small dot in the middle of the screen, only in first person (aiming at a
@@ -876,6 +933,169 @@ func _build_aim_dot() -> void:
 	_aim_dot.position -= _aim_dot.size * 0.5
 	_aim_dot.visible = false
 	layer.add_child(_aim_dot)
+	_tool_label = Label.new()
+	_tool_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_tool_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_tool_label.add_theme_font_size_override("font_size", 20)
+	_tool_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
+	_tool_label.add_theme_constant_override("outline_size", 6)
+	_tool_label.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	_tool_label.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_tool_label.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_tool_label.position.y -= 24
+	layer.add_child(_tool_label)
+
+
+# --- Tools ---------------------------------------------------------------------
+
+## The tool we can use right now (none while our hands are full or we drive).
+func _active_tool() -> int:
+	if held_part >= 0 or _driving or _knocked_down or _carried_loot():
+		return Tools.Tool.NONE
+	return tool
+
+
+func _use_tool(active: int, clicked: bool, right_clicked: bool) -> void:
+	var delta := get_physics_process_delta_time()
+	_grab_cooldown = maxf(_grab_cooldown - delta, 0.0)
+	match active:
+		Tools.Tool.ROPE:
+			var ropes := Ropes.find(get_tree())
+			if ropes == null:
+				return
+			if clicked:
+				var end := _rope_end_at_aim()
+				if not end.is_empty():
+					ropes.request_tie(end)
+			elif right_clicked:
+				ropes.request_cut(camera.global_position, -camera.global_basis.z)
+		Tools.Tool.WRENCH:
+			var working := Input.is_action_pressed("place_part") and _mouse_ready() \
+					and not _ignore_next_click and _aim_vehicle != null \
+					and _aim_vehicle.is_part_damaged(_aim_take_cell)
+			if not working or _aim_take_cell != _wrench_cell:
+				_wrench_progress = 0.0
+				_wrench_cell = _aim_take_cell
+			if not working:
+				return
+			var before := _wrench_progress
+			_wrench_progress += delta
+			if int(before * 4.0) != int(_wrench_progress * 4.0):
+				var at := _aim_vehicle.get_global_transform_interpolated() * Parts.cell_to_local(_aim_take_cell)
+				Effects.sparks(at, (camera.global_position - at).normalized(), 0.4)
+			if _wrench_progress >= Tools.WRENCH_TIME:
+				_aim_vehicle.request_repair_part(_aim_take_cell)
+				_wrench_progress = 0.0
+		Tools.Tool.GRABBER:
+			if clicked and _grab_cooldown <= 0.0:
+				var loot := _loot_at_aim()
+				if loot:
+					loot.request_yank()
+					_grab_cooldown = Tools.GRAB_COOLDOWN
+					Effects.puff(loot.global_position, Color(1, 0.9, 0.6), 0.4)
+
+
+## What the middle of the screen points at, up to `reach` from us: the ray hit
+## ({position, collider}), or empty. Other players' bodies aren't in the
+## physics world on our machine, so they're found by distance to the aim line.
+func _aim_at(reach: float) -> Dictionary:
+	var from := camera.global_position
+	var direction := -camera.global_basis.z
+	var length := spring_arm.spring_length + reach + 1.0
+	var query := PhysicsRayQueryParameters3D.create(from, from + direction * length,
+			1 | 2 | WALKABLE_MASK | 16, [get_rid()])
+	var hit := get_world_3d().direct_space_state.intersect_ray(query)
+	var best_along: float = from.distance_to(hit.position) if not hit.is_empty() else length
+	for player in get_tree().get_nodes_in_group("players"):
+		if player == self:
+			continue
+		var chest: Vector3 = player.global_position + Ropes.PLAYER_POINT
+		var along := (chest - from).dot(direction)
+		if along <= 0.0 or along >= best_along:
+			continue
+		if chest.distance_to(from + direction * along) < 0.6:
+			best_along = along
+			hit = {position = chest, collider = player}
+	if hit.is_empty() or hit.position.distance_to(global_position) > reach:
+		return {}
+	return hit
+
+
+## The rope end ([path, point]) for what we aim at, or empty.
+func _rope_end_at_aim() -> Array:
+	var hit := _aim_at(Tools.REACH)
+	if hit.is_empty():
+		return []
+	var collider: Object = hit.collider
+	var vehicle := _vehicle_of(collider)
+	if vehicle:
+		return [str(vehicle.get_path()), vehicle.frame_transform.affine_inverse() * hit.position]
+	if collider is Loot:
+		return [str(collider.get_path()), collider.global_transform.affine_inverse() * hit.position]
+	if collider is CharacterBody3D:
+		return [str(collider.get_path()), Ropes.PLAYER_POINT]
+	if collider is StaticBody3D:
+		return ["", hit.position]
+	return []
+
+
+## The loot we aim at (or nearly: within a hand's width of the aim line).
+func _loot_at_aim() -> Loot:
+	var hit := _aim_at(Tools.GRAB_REACH)
+	if not hit.is_empty() and hit.collider is Loot:
+		return hit.collider
+	var from := camera.global_position
+	var direction := -camera.global_basis.z
+	var best: Loot = null
+	var best_off := 0.8
+	for loot: Loot in get_tree().get_nodes_in_group("loot"):
+		if loot.carrier_id != 0 or loot.global_position.distance_to(global_position) > Tools.GRAB_REACH:
+			continue
+		var along := (loot.global_position - from).dot(direction)
+		if along <= 0.0:
+			continue
+		var off := loot.global_position.distance_to(from + direction * along)
+		if off < best_off:
+			best_off = off
+			best = loot
+	return best
+
+
+## Ropes tied to us pull us along; a hard yank knocks us over.
+func _apply_rope_pull() -> void:
+	var ropes := Ropes.find(get_tree())
+	if ropes == null:
+		return
+	var pull := ropes.player_pull(self, _riding)
+	if pull == Vector3.ZERO:
+		return
+	if pull.length() > ROPE_KNOCK_SPEED and not _knocked_down:
+		_knocked_down = true
+		_getup_left = GETUP_DELAY
+		pull.y += 2.5
+		add_shake(0.4)
+		var carried := _carried_loot()
+		if carried:
+			carried.request_release(global_position + Vector3.UP * 1.5, velocity + pull, null)
+	velocity += pull
+
+
+func _update_tool_label() -> void:
+	var active := _active_tool()
+	if tool == Tools.Tool.NONE or _driving:
+		_tool_label.text = ""
+		return
+	var ropes := Ropes.find(get_tree())
+	var text: String = Tools.NAMES[tool].to_upper() + ":  "
+	if active == Tools.Tool.NONE:
+		text += "(hands full)"
+	elif tool == Tools.Tool.ROPE and ropes and ropes.holding(name.to_int()):
+		text += Tools.HOLDING_ROPE_HINT
+	elif tool == Tools.Tool.WRENCH and _wrench_progress > 0.0:
+		text += "Fixing... %d%%" % int(_wrench_progress / Tools.WRENCH_TIME * 100.0)
+	else:
+		text += Tools.HINTS[tool]
+	_tool_label.text = text + "   [%d] put away" % tool
 
 
 ## Shake our camera (0-1; adds up, to at most 1).

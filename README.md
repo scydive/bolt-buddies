@@ -143,6 +143,24 @@ Your Godot .NET build opens this project fine; GDScript works in both builds.
   a part you're holding shows in front of you, and a small dot marks the middle of the screen for aiming.
 - Getting knocked down pulls the camera out so you see yourself fly, then goes back in once you're up.
 
+**Tools and ropes**
+- Everyone carries three hand tools: **1** Rope, **2** Wrench, **3** Grabber (the same key again puts it away). The
+  tool shows in your hand, and a line at the bottom of the screen says how to use it. Holding a part or loot? The tool
+  waits until your hands are free.
+- **Rope:** click something to tie a rope to it, then walk off holding the other end: you can drag loot along by hand.
+  Click something else to tie your end there. Ropes tie to the vehicle, loot, players and anything solid in the world
+  (ground, ramps, crates). **Right-click** a rope to untie it, or let go of the end you hold.
+  - A rope is slack up to its length (up to 15 m) and pulls when stretched. Tow loot behind the vehicle, tie a
+    teammate to the car and drag them along (a hard yank knocks them over), or anchor the vehicle to the ground.
+  - Pull too hard and it snaps: a vehicle tied to the ground holds against the engine, but the booster snaps the rope.
+  - A player pulls things about as hard as a strong person: a whole crew on ropes can tug the vehicle.
+  - Starting the level over takes every rope away.
+- **Wrench:** hold the left button on a dented part to fix it (about a second per part). Slower than a toolbox, but
+  it goes everywhere. Parts that broke off still need replacing.
+- **Grabber:** click loot up to 14 m away to yank it towards you. Handy for loot that bounced off the vehicle.
+- How it works: the host moves the vehicle and loot, so it pulls those; each player pulls their own character
+  (scripts/ropes.gd explains it). The host decides which ropes exist and when one snaps.
+
 ## Controls
 
 | Key | Action |
@@ -153,9 +171,10 @@ Your Godot .NET build opens this project fine; GDScript works in both builds.
 | R | Flip the vehicle back onto its wheels |
 | T | Regroup: the vehicle and the crew go back to the last checkpoint |
 | V | Switch between first person and over-the-shoulder view |
+| 1 / 2 / 3 | Take out the Rope, Wrench or Grabber (again: put it away) |
 | Tab | Show or hide the results after finishing a level |
-| Left mouse | Place the part you're holding, or throw the loot you're carrying |
-| Right mouse | Take a part off the vehicle, or put away the part you're holding |
+| Left mouse | Place the part you're holding, throw the loot you're carrying, or use your tool |
+| Right mouse | Take a part off the vehicle, put away the part you're holding, or untie a rope |
 | Q | Rotate the part you're holding, or pick which part to take from a spare-part crate |
 | Shift | Fire the boosters (when driving) |
 | Mouse | Look |
@@ -201,6 +220,8 @@ scripts/loot.gd          A piece of loot: physics, carrying, network playback
 scripts/loot_manager.gd  All loot in a level ("Loot" node): snapshots, what's on board
 scripts/effects.gd       Particle effects: sparks, puffs, dust, booster trail, splash, confetti
 scripts/level.gd         A level: start line, checkpoints, finish, clock, regroup, results ("everyone on board")
+scripts/tools.gd         The hand tools: names, hints, how they look
+scripts/ropes.gd         Every rope: tying, pulling, snapping, drawing
 scripts/results_screen.gd  The results panel shown at the finish
 scenes/test_route.tscn   The test route: two jumps, two checkpoints, logs, finish pad
 scenes/level_1.tscn      Level 1: Meadow Run
@@ -243,4 +264,5 @@ shaders/grid_ground.gdshader  Checkerboard ground
 
 ## Next up
 
-1. Levels 2 and 3 (new environments from the same pieces, plus a few new obstacles), with a "Next level" button.
+1. Heavy loot that needs ropes (a treasure chest, a statue), a winch part, a tow hitch, extra seats.
+2. Levels 2 and 3 (new environments from the same pieces, plus a few new obstacles), with a "Next level" button.
