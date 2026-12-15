@@ -234,6 +234,16 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 16, 0.5, -160)
 script = ExtResource("5_loot")
 kind = 1
 
+[node name="Chest1" type="RigidBody3D" parent="Loot"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 7, 0.42, 55)
+script = ExtResource("5_loot")
+kind = 3
+
+[node name="Statue1" type="RigidBody3D" parent="Loot"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -8, 0.8, 52)
+script = ExtResource("5_loot")
+kind = 4
+
 [node name="Logs" type="Node3D" parent="."]
 
 [node name="Log1" type="StaticBody3D" parent="Logs"]

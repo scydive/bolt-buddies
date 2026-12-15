@@ -19,6 +19,10 @@ extends Node3D
 ## The host decides which ropes exist (and when one snaps) and tells everyone;
 ## everyone draws them from where the ends are on their own screen.
 ##
+## Winch: a rope tied to the vehicle close to a winch part goes onto its drum.
+## While the driver holds the winch keys, the host makes every rope on the
+## vehicle's winches shorter (or longer), and the rope pulls the rest.
+##
 ## Ends are sent as [node path, point]: the point is in the thing's own space,
 ## or a world position when the path is "" (the world).
 
@@ -40,6 +44,9 @@ const PLAYER_MASS := 70.0
 ## about a fifth of a second): a vehicle tied to the ground snaps it with the
 ## boosters on, but not with the engine alone. Short tugs (a bump, a jump) are fine.
 const SNAP_TENSION := 6500.0
+## A winch's rope is a steel cable: it holds twice as much (a load lurching
+## over the edge of a ramp tugs hard for a moment).
+const WINCH_SNAP_TENSION := 13000.0
 ## A player pulls things (the vehicle, heavy loot) at most this hard (N).
 const PLAYER_PULL := 1500.0
 ## How firmly a stretched rope is pulled back to its length.
@@ -47,6 +54,16 @@ const STIFFNESS := 0.25
 const MAX_CORRECTION_SPEED := 6.0
 const ROPE_WIDTH := 0.08
 const SEGMENTS := 14
+## Tying to the vehicle this close to a winch's drum ties it to the drum (m).
+const WINCH_SNAP := 0.9
+## Towed loot (tied straight to the vehicle) counts as on board if it's at most
+## this much further than the rope is long (m).
+const TOWED_SLACK := 3.0
+## A winch stops reeling in when its rope pulls harder than this (N), so it
+## can't snap its own rope on a stuck load.
+const WINCH_STALL_TENSION := 4000.0
+## How often the host sends rope lengths while a winch turns (s).
+const LENGTH_SYNC_INTERVAL := 0.1
 
 ## id -> {a: [path, point], b: [path, point], length: float, holder: peer id
 ## or 0}. While someone holds an end (holder), that end is their hand.
@@ -55,6 +72,9 @@ var ropes := {}
 var _tension := {}
 
 var _next_id := 1
+## Host: ropes whose length changed since we last sent lengths.
+var _reeled := {}
+var _length_sync_left := 0.0
 var _mesh: ImmediateMesh
 var _material: StandardMaterial3D
 
@@ -159,6 +179,59 @@ func player_pull(player: CharacterBody3D, riding: Vehicle) -> Vector3:
 	return change
 
 
+## Host: reel the ropes on `vehicle`'s winches in (amount < 0) or out (> 0) by
+## `amount` metres.
+func reel(vehicle: Vehicle, amount: float) -> void:
+	var path := str(vehicle.get_path())
+	for id: int in ropes:
+		var rope: Dictionary = ropes[id]
+		if rope.holder != 0:
+			continue
+		if not (rope.a[0] == path or rope.b[0] == path) or not _on_winch(rope):
+			continue
+		var length: float = rope.length
+		if amount < 0.0 and _tension.get(id, 0.0) > WINCH_STALL_TENSION:
+			continue # Stalled: too heavy, or stuck.
+		if amount < 0.0: # Take up the slack first, so reeling in pulls right away.
+			var distance := _end_position(rope.a, false).distance_to(_end_position(rope.b, false))
+			length = minf(length, distance + 0.05)
+		rope.length = clampf(length + amount, MIN_LENGTH, MAX_LENGTH)
+		_reeled[id] = true
+
+
+## Is one end of this rope on a vehicle's winch?
+func _on_winch(rope: Dictionary) -> bool:
+	for end: Array in [rope.a, rope.b]:
+		var vehicle := _node(end[0]) as Vehicle
+		if vehicle and vehicle.has_winch_at(end[1]):
+			return true
+	return false
+
+
+## The loot tied by a rope straight to `vehicle`, and close behind it: it
+## counts as on board (see LootManager.on_board()).
+func towed_by(vehicle: Vehicle) -> Array[Loot]:
+	var found: Array[Loot] = []
+	var path := str(vehicle.get_path())
+	for rope: Dictionary in ropes.values():
+		if rope.holder != 0:
+			continue
+		var loot_end: Array
+		if rope.a[0] == path:
+			loot_end = rope.b
+		elif rope.b[0] == path:
+			loot_end = rope.a
+		else:
+			continue
+		var loot := _node(loot_end[0]) as Loot
+		if loot == null or loot.carrier_id != 0 or loot in found:
+			continue
+		var distance := _end_position(rope.a, false).distance_to(_end_position(rope.b, false))
+		if distance <= rope.length + TOWED_SLACK:
+			found.append(loot)
+	return found
+
+
 # --- Every tick -----------------------------------------------------------------
 
 func _physics_process(delta: float) -> void:
@@ -180,7 +253,10 @@ func _physics_process(delta: float) -> void:
 		if stretch <= 0.0 or distance < 0.001:
 			continue
 		var direction := offset / distance # From a to b.
-		var inverse_mass: float = a.inverse_mass + b.inverse_mass
+		# How easily each end gives way along the rope: pulling off-centre also
+		# spins a body, so it gives way more (leaving that out made a winched
+		# chest flip over and spin up).
+		var inverse_mass: float = _inverse_mass_along(a, direction) + _inverse_mass_along(b, direction)
 		if inverse_mass <= 0.0:
 			continue
 		var apart: float = (b.velocity - a.velocity).dot(direction)
@@ -194,16 +270,31 @@ func _physics_process(delta: float) -> void:
 		else:
 			var tension: float = lerpf(_tension.get(id, 0.0), impulse.length() / delta, 0.08)
 			_tension[id] = tension
-			if tension > SNAP_TENSION:
+			if tension > (WINCH_SNAP_TENSION if _on_winch(rope) else SNAP_TENSION):
 				snapped.append(id)
 				continue
+		for end: Dictionary in [a, b]:
+			if end.body is Loot:
+				end.body.rope_pulled_frame = Engine.get_physics_frames()
 		if a.body:
 			a.body.apply_impulse(impulse, a.position - a.body.global_position)
 		if b.body:
 			b.body.apply_impulse(-impulse, b.position - b.body.global_position)
 	for id in snapped:
 		_tension.erase(id)
+		_reeled.erase(id)
 		_rpc_remove.rpc(id, true)
+	_length_sync_left -= delta
+	if not _reeled.is_empty() and _length_sync_left <= 0.0:
+		_length_sync_left = LENGTH_SYNC_INTERVAL
+		var ids := PackedInt32Array()
+		var lengths := PackedFloat32Array()
+		for id: int in _reeled:
+			if ropes.has(id):
+				ids.append(id)
+				lengths.append(ropes[id].length)
+		_reeled.clear()
+		_rpc_lengths.rpc(ids, lengths)
 
 
 ## What the host knows about a rope end, for pulling: where it is, how fast it
@@ -213,12 +304,21 @@ func _end_state(end: Array) -> Dictionary:
 	if end[0] != "" and node == null:
 		return {}
 	var state := {position = _end_position(end, false), velocity = Vector3.ZERO,
-			inverse_mass = 0.0, body = null, is_player = false}
+			inverse_mass = 0.0, body = null, is_player = false, arm = Vector3.ZERO,
+			inverse_inertia = Basis()}
 	if node is RigidBody3D and not node.freeze:
 		state.body = node
 		state.inverse_mass = 1.0 / node.mass
-		var r: Vector3 = state.position - node.global_position
+		var body_state := PhysicsServer3D.body_get_direct_state(node.get_rid())
+		# (center_of_mass is the offset from the body's origin, in world axes.)
+		var centre: Vector3 = node.global_position + (body_state.center_of_mass if body_state else Vector3.ZERO)
+		var r: Vector3 = state.position - centre
+		state.arm = r
 		state.velocity = node.linear_velocity + node.angular_velocity.cross(r)
+		if body_state:
+			state.inverse_inertia = body_state.inverse_inertia_tensor
+		else:
+			state.inverse_inertia = Basis().scaled(Vector3.ZERO)
 	elif node is CharacterBody3D:
 		# A player: they pull themselves (player_pull()). For sharing the pull
 		# with loot they count as a heavy, unmoving thing here.
@@ -226,6 +326,15 @@ func _end_state(end: Array) -> Dictionary:
 		state.velocity = _end_velocity(node)
 		state.is_player = true
 	return state
+
+
+## How much an end's velocity along `direction` changes per unit of impulse.
+static func _inverse_mass_along(state: Dictionary, direction: Vector3) -> float:
+	if state.body == null:
+		return state.inverse_mass
+	var arm_cross: Vector3 = state.arm.cross(direction)
+	var inverse_inertia: Basis = state.inverse_inertia
+	return state.inverse_mass + arm_cross.dot(inverse_inertia * arm_cross)
 
 
 ## Where an end is. `shown`: where it looks on our screen this frame (smoothed),
@@ -336,6 +445,10 @@ func _try_tie(peer_id: int, end: Array) -> void:
 		return # Can't tie it to yourself.
 	if path != "" and _node(path) is CharacterBody3D:
 		end = [path, PLAYER_POINT]
+	if path != "" and _node(path) is Vehicle:
+		var drum: Variant = _node(path).winch_point_near(end[1], WINCH_SNAP)
+		if drum != null:
+			end = [path, drum]
 	for id: int in ropes:
 		var rope: Dictionary = ropes[id]
 		if rope.holder == peer_id:
@@ -427,6 +540,13 @@ func _rpc_remove(id: int, snapped: bool) -> void:
 		Effects.puff(middle, Tools.ROPE_COLOR.lightened(0.3), 0.6)
 		Effects.sparks(middle, Vector3.UP, 0.5)
 	ropes.erase(id)
+
+
+@rpc("authority", "call_remote", "unreliable_ordered")
+func _rpc_lengths(ids: PackedInt32Array, lengths: PackedFloat32Array) -> void:
+	for i in mini(ids.size(), lengths.size()):
+		if ropes.has(ids[i]):
+			ropes[ids[i]].length = lengths[i]
 
 
 @rpc("authority", "call_remote", "reliable")

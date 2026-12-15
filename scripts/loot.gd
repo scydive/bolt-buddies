@@ -15,7 +15,7 @@ extends RigidBody3D
 ##
 ## Loot that falls off the map goes back to where it started.
 
-enum Kind { GOLD_BAR, CRATE, GEM }
+enum Kind { GOLD_BAR, CRATE, GEM, CHEST, STATUE }
 
 ## size: the collision box; value: what it's worth at the finish.
 const KINDS := {
@@ -25,6 +25,11 @@ const KINDS := {
 			color = Color(0.72, 0.5, 0.28), metal = false},
 	Kind.GEM: {name = "Big Gem", size = Vector3(0.5, 0.6, 0.5), mass = 15.0, value = 50,
 			color = Color(0.3, 0.9, 1.0), metal = false},
+	# Heavy loot: too heavy to lift. Tow it on a rope, or winch it onto the vehicle.
+	Kind.CHEST: {name = "Treasure Chest", size = Vector3(1.1, 0.75, 0.75), mass = 110.0, value = 150,
+			color = Color(0.55, 0.33, 0.18), metal = false, heavy = true},
+	Kind.STATUE: {name = "Golden Bean", size = Vector3(0.8, 1.5, 0.8), mass = 170.0, value = 250,
+			color = Color(1.0, 0.8, 0.25), metal = true, heavy = true},
 }
 ## Physics layer 5 "loot" (bit value 16). Loot hits the world, vehicles and other loot.
 const LOOT_LAYER := 16
@@ -51,6 +56,9 @@ var _home: Transform3D
 var _snapshots: Array[Dictionary] = []
 var _shape: CollisionShape3D
 var _prompt: Label3D
+## Host: the physics tick a rope last pulled us (then the cargo grip lets go,
+## or it would hold us against a winch).
+var rope_pulled_frame := -100
 
 
 func _ready() -> void:
@@ -70,6 +78,8 @@ func _ready() -> void:
 	# Grippy: normal driving (about 1 g of speeding up) shouldn't slide it off the
 	# bed, but jumps, crashes and hard bumps will. Build walls!
 	material.friction = 1.4
+	if is_heavy():
+		material.friction = 0.8 # Slides a bit when towed: it's heavy enough to stay put.
 	material.rough = true # Use our friction, not the (lower) one of what we lie on.
 	material.bounce = 0.15
 	physics_material_override = material
@@ -83,6 +93,8 @@ func _ready() -> void:
 
 	_prompt = Label3D.new()
 	_prompt.text = "[E] %s ($%d)" % [info.name, info.value]
+	if is_heavy():
+		_prompt.text = "%s ($%d)\nToo heavy to lift: tie a rope to it [1]" % [info.name, info.value]
 	_prompt.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	_prompt.no_depth_test = true
 	_prompt.font_size = 36
@@ -107,11 +119,18 @@ func display_name() -> String:
 func show_prompt(visible_: bool) -> void:
 	_prompt.visible = visible_ and carrier_id == 0
 	if _prompt.visible:
-		_prompt.global_position = global_position + Vector3.UP * 0.9
+		_prompt.global_position = global_position + Vector3.UP * (KINDS[kind].size.y * 0.5 + 0.6)
 
 
+## Too heavy to lift? (Then E only shows how to move it.)
+func is_heavy() -> bool:
+	return KINDS[kind].get("heavy", false)
+
+
+## Close enough to pick up (or, heavy loot, to see how to move it)?
 func can_pick_up(from: Vector3) -> bool:
-	return carrier_id == 0 and from.distance_to(global_position) <= REACH
+	var reach := REACH + (0.6 if is_heavy() else 0.0)
+	return carrier_id == 0 and from.distance_to(global_position) <= reach
 
 
 # --- Called by the local player ------------------------------------------------
@@ -203,6 +222,8 @@ func _grip(delta: float) -> void:
 			break
 	if vehicle == null or not vehicle.is_grounded() or not vehicle.holds(global_position):
 		return
+	if Engine.get_physics_frames() - rope_pulled_frame < 3:
+		return
 	var offset := global_position - vehicle.global_position
 	var target := vehicle.linear_velocity + vehicle.angular_velocity.cross(offset)
 	var change := target - linear_velocity
@@ -281,7 +302,7 @@ func _play_back() -> void:
 # --- Host: picking up and letting go -------------------------------------------------
 
 func _try_pick_up(peer_id: int) -> void:
-	if carrier_id != 0:
+	if carrier_id != 0 or is_heavy():
 		return
 	for loot: Loot in get_tree().get_nodes_in_group("loot"):
 		if loot.carrier_id == peer_id:
@@ -368,12 +389,105 @@ func _build_look(info: Dictionary) -> Node3D:
 			gem.radial_segments = 6
 			gem.rings = 2
 			mesh = gem
+	if kind == Kind.CHEST:
+		return _build_chest(info)
+	if kind == Kind.STATUE:
+		return _build_statue(info, material)
 	var look := MeshInstance3D.new()
 	look.mesh = mesh
 	look.material_override = material
 	if kind == Kind.CRATE:
 		look.scale = info.size # The rounded block mesh is 1 m.
 	return look
+
+
+## A treasure chest: a wooden box with a rounded lid, gold bands and a lock.
+static func _build_chest(info: Dictionary) -> Node3D:
+	var root := Node3D.new()
+	var size: Vector3 = info.size
+	var wood := _material(info.color, 0.85)
+	var gold := _material(Color(1.0, 0.8, 0.25), 0.3, true)
+	var body_height := size.y * 0.62
+	var body := _part(BoxMesh.new(), wood, Vector3(0, -size.y * 0.5 + body_height * 0.5, 0))
+	body.mesh.size = Vector3(size.x, body_height, size.z)
+	root.add_child(body)
+	var lid_mesh := CylinderMesh.new() # Half sticks out above the body: a rounded lid.
+	lid_mesh.top_radius = size.z * 0.5
+	lid_mesh.bottom_radius = size.z * 0.5
+	lid_mesh.height = size.x
+	var lid := _part(lid_mesh, wood.duplicate(), Vector3(0, -size.y * 0.5 + body_height, 0))
+	lid.material_override.albedo_color = info.color.darkened(0.15)
+	lid.scale = Vector3(1, 1, 0.75)
+	lid.rotation = Vector3(0, 0, PI * 0.5)
+	root.add_child(lid)
+	for x: float in [-0.32, 0.32]: # Gold bands over the lid and down the sides.
+		var band := _part(BoxMesh.new(), gold, Vector3(x * size.x, -size.y * 0.5 + body_height * 0.5, 0))
+		band.mesh.size = Vector3(0.08, body_height + 0.02, size.z + 0.03)
+		root.add_child(band)
+		var arch := _part(CylinderMesh.new(), gold, Vector3(x * size.x, -size.y * 0.5 + body_height, 0))
+		arch.mesh.top_radius = size.z * 0.5 + 0.015
+		arch.mesh.bottom_radius = size.z * 0.5 + 0.015
+		arch.mesh.height = 0.08
+		arch.scale = Vector3(1, 1, 0.77)
+		arch.rotation = Vector3(0, 0, PI * 0.5)
+		root.add_child(arch)
+	var lock := _part(BoxMesh.new(), gold, Vector3(0, -size.y * 0.5 + body_height, -size.z * 0.5 - 0.02))
+	lock.mesh.size = Vector3(0.16, 0.2, 0.06)
+	root.add_child(lock)
+	return root
+
+
+## A golden bean statue (like us, but shiny and still) on a stone plinth.
+static func _build_statue(info: Dictionary, gold: StandardMaterial3D) -> Node3D:
+	gold.metallic = 0.9
+	gold.roughness = 0.3
+	gold.emission_enabled = true
+	gold.emission = info.color
+	gold.emission_energy_multiplier = 0.2
+	var root := Node3D.new()
+	var size: Vector3 = info.size
+	var plinth := _part(BoxMesh.new(), _material(Color(0.6, 0.58, 0.55), 0.9),
+			Vector3(0, -size.y * 0.5 + 0.15, 0))
+	plinth.mesh.size = Vector3(size.x, 0.3, size.z)
+	root.add_child(plinth)
+	var bean_mesh := CapsuleMesh.new()
+	bean_mesh.radius = 0.3
+	bean_mesh.height = 1.15
+	root.add_child(_part(bean_mesh, gold, Vector3(0, -size.y * 0.5 + 0.3 + 0.575, 0)))
+	var eye_material := _material(Color(0.25, 0.18, 0.05), 0.4)
+	for x: float in [-0.11, 0.11]:
+		var eye := _part(SphereMesh.new(), eye_material, Vector3(x, size.y * 0.5 - 0.42, -0.27))
+		eye.mesh.radius = 0.07
+		eye.mesh.height = 0.14
+		root.add_child(eye)
+	for x: float in [-1.0, 1.0]: # Stubby arms, raised in triumph.
+		var arm_mesh := CapsuleMesh.new()
+		arm_mesh.radius = 0.08
+		arm_mesh.height = 0.45
+		var arm := _part(arm_mesh, gold, Vector3(x * 0.36, size.y * 0.5 - 0.45, 0))
+		arm.rotation = Vector3(0, 0, -x * 0.6)
+		root.add_child(arm)
+	return root
+
+
+static func _part(mesh: Mesh, material: Material, at: Vector3) -> MeshInstance3D:
+	var node := MeshInstance3D.new()
+	node.mesh = mesh
+	node.material_override = material
+	node.position = at
+	return node
+
+
+static func _material(color: Color, roughness: float, shiny := false) -> StandardMaterial3D:
+	var material := StandardMaterial3D.new()
+	material.albedo_color = color
+	material.roughness = roughness
+	if shiny:
+		material.metallic = 0.9
+		material.emission_enabled = true
+		material.emission = color
+		material.emission_energy_multiplier = 0.2
+	return material
 
 
 ## A gold bar: a box, slightly narrower on top.

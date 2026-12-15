@@ -161,6 +161,21 @@ Your Godot .NET build opens this project fine; GDScript works in both builds.
 - How it works: the host moves the vehicle and loot, so it pulls those; each player pulls their own character
   (scripts/ropes.gd explains it). The host decides which ropes exist and when one snaps.
 
+**Heavy loot and the winch**
+- Two new kinds of loot are too heavy to lift: the **Treasure Chest** ($150, 110 kg) and the **Golden Bean** statue
+  ($250, 170 kg). Walking up to one says so. Meadow Run has one of each, a bit off the road (the chest before
+  checkpoint 1, the statue before the bridge). The test route has both in the garage, for trying things out.
+- Tie a rope from heavy loot straight to the vehicle and it counts as on board while it's towed close behind (within
+  the rope's length plus 3 m). So you can tow it to the finish, if the rope survives the jumps.
+- **Winch** ($90, new bin in the garage): a part with a drum of rope. A rope tied to the vehicle near a winch goes
+  onto its drum. While driving, hold **Q** to reel in and **X** to let out (1.6 m/s, down to 1 m).
+  - Put a Ramp behind the bed (sloping up towards it) and a winch on the bed, tie the chest to the winch, hold Q (and
+    Space for the handbrake): it gets dragged up the ramp onto the bed. Then it's real cargo.
+  - The winch rope is a steel cable: it takes twice the pull of a plain rope before it snaps. A winch that's stuck
+    (the load is caught on something) stops reeling in instead of snapping its rope.
+  - Every rope on every winch of the vehicle reels at once.
+- The cargo grip lets go of loot a rope is pulling, so the winch can pull it along the bed.
+
 ## Controls
 
 | Key | Action |
@@ -177,6 +192,7 @@ Your Godot .NET build opens this project fine; GDScript works in both builds.
 | Right mouse | Take a part off the vehicle, put away the part you're holding, or untie a rope |
 | Q | Rotate the part you're holding, or pick which part to take from a spare-part crate |
 | Shift | Fire the boosters (when driving) |
+| Q / X | Reel the winch in / let it out (when driving, with a Winch on the vehicle) |
 | Mouse | Look |
 | Esc | Free the mouse. Click to capture it again |
 
@@ -264,5 +280,5 @@ shaders/grid_ground.gdshader  Checkerboard ground
 
 ## Next up
 
-1. Heavy loot that needs ropes (a treasure chest, a statue), a winch part, a tow hitch, extra seats.
+1. A tow hitch (pull a trailer you build), extra seats.
 2. Levels 2 and 3 (new environments from the same pieces, plus a few new obstacles), with a "Next level" button.

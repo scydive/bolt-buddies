@@ -364,6 +364,28 @@ script = ExtResource("5_loot")
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.3, 0)
 kind = 0
 
+[node name="AtChest1" type="Node3D" parent="Loot"]
+script = ExtResource("2_piece")
+distance = 210
+side = 10
+snap_to_ground = true
+
+[node name="Chest1" type="RigidBody3D" parent="Loot/AtChest1"]
+script = ExtResource("5_loot")
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.42, 0)
+kind = 3
+
+[node name="AtStatue1" type="Node3D" parent="Loot"]
+script = ExtResource("2_piece")
+distance = 1085
+side = -10
+snap_to_ground = true
+
+[node name="Statue1" type="RigidBody3D" parent="Loot/AtStatue1"]
+script = ExtResource("5_loot")
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.8, 0)
+kind = 4
+
 [node name="Finish" type="Node3D" parent="."]
 script = ExtResource("2_piece")
 distance = 1375

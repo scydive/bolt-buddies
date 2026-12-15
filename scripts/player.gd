@@ -378,7 +378,7 @@ func _drive(delta: float) -> void:
 	var throttle := Input.get_axis("move_back", "move_forward")
 	var steer := Input.get_axis("move_left", "move_right")
 	_driving.send_input(throttle, steer, Input.is_action_pressed("jump"),
-			Input.is_action_pressed("boost"))
+			Input.is_action_pressed("boost"), Input.get_axis("winch_out", "winch_in"))
 
 
 ## Are we in a driver seat? The host decides; we just follow what it says.

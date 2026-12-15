@@ -67,7 +67,8 @@ func value_on_board(vehicle: Vehicle) -> int:
 	return total
 
 
-## The loot on board `vehicle`: lying in its build area, or carried by players riding it.
+## The loot on board `vehicle`: lying in its build area, carried by players
+## riding it, or towed behind it (tied to it by a rope).
 func on_board(vehicle: Vehicle) -> Array[Loot]:
 	var found: Array[Loot] = []
 	var vehicle_path := str(vehicle.get_path())
@@ -79,6 +80,11 @@ func on_board(vehicle: Vehicle) -> Array[Loot]:
 				found.append(loot)
 		elif vehicle.holds(loot.global_position):
 			found.append(loot)
+	var ropes := Ropes.find(get_tree())
+	if ropes:
+		for loot in ropes.towed_by(vehicle): # Towed on a rope counts too.
+			if not loot in found:
+				found.append(loot)
 	return found
 
 

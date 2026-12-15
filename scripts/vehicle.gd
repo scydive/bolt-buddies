@@ -78,6 +78,8 @@ const DUST_SPEED := 3.0
 ## level and stops tumbling, so jumps land on the wheels. Arcade-style.
 const AIR_LEVELING := 6.0
 const AIR_SPIN_DAMPING := 3.0
+## How fast a winch reels rope in or lets it out (m/s).
+const WINCH_SPEED := 1.6
 
 ## Peer id of the driver, or 0 when the seat is free. Decided by the host.
 var driver_id := 0
@@ -107,6 +109,7 @@ var _throttle := 0.0
 var _steer := 0.0
 var _handbrake := false
 var _boost := false
+var _winch := 0.0
 var _input_age := 0.0
 var _snapshots: Array[Dictionary] = []
 var _simulating := true
@@ -262,12 +265,13 @@ func reset_to_checkpoint() -> void:
 	_teleport(respawn_transform)
 
 
-## The driver calls this every physics tick.
-func send_input(throttle: float, steer: float, handbrake: bool, boost: bool) -> void:
+## The driver calls this every physics tick. `winch`: 1 reels winch ropes in,
+## -1 lets them out.
+func send_input(throttle: float, steer: float, handbrake: bool, boost: bool, winch := 0.0) -> void:
 	if multiplayer.is_server():
-		_apply_input(multiplayer.get_unique_id(), throttle, steer, handbrake, boost)
+		_apply_input(multiplayer.get_unique_id(), throttle, steer, handbrake, boost, winch)
 	else:
-		_rpc_driver_input.rpc_id(1, throttle, steer, handbrake, boost)
+		_rpc_driver_input.rpc_id(1, throttle, steer, handbrake, boost, winch)
 
 
 # --- Building API (called by the local player) -------------------------------
@@ -329,6 +333,7 @@ func _simulate(delta: float) -> void:
 		_steer = 0.0
 		_handbrake = false
 		_boost = false
+		_winch = 0.0
 
 	var forward_speed := global_basis.z.dot(linear_velocity)
 	var speed_factor := clampf(absf(forward_speed) / MAX_SPEED, 0.0, 1.0)
@@ -362,6 +367,11 @@ func _simulate(delta: float) -> void:
 			var push := Parts.rotation_basis(part.rot) * Vector3.BACK
 			apply_force(global_basis * push * Parts.thrust(part.type),
 					global_basis * Parts.cell_to_local(cell))
+
+	if not is_zero_approx(_winch) and _has_part(Parts.Type.WINCH):
+		var ropes := Ropes.find(get_tree())
+		if ropes:
+			ropes.reel(self, -_winch * WINCH_SPEED * delta)
 
 	_air_control(delta)
 	_check_for_crash(delta)
@@ -485,6 +495,27 @@ func _update_dust() -> void:
 		_dust[id][1].emitting = on_ground
 
 
+## Where (in the vehicle's space) a rope tied near `point` goes: onto the drum
+## of the nearest winch within `reach`, else null.
+func winch_point_near(point: Vector3, reach: float) -> Variant:
+	var best: Variant = null
+	var best_distance := reach
+	for cell: Vector3i in parts:
+		if parts[cell].type != Parts.Type.WINCH:
+			continue
+		var drum := Parts.cell_to_local(cell) + Parts.WINCH_DRUM
+		if drum.distance_to(point) < best_distance:
+			best_distance = drum.distance_to(point)
+			best = drum
+	return best
+
+
+## Is there (still) a winch with its drum at `point` (vehicle space)?
+func has_winch_at(point: Vector3) -> bool:
+	var cell := Parts.local_to_cell(point - Parts.WINCH_DRUM)
+	return parts.has(cell) and parts[cell].type == Parts.Type.WINCH
+
+
 func _has_part(type: Parts.Type) -> bool:
 	for part: Dictionary in parts.values():
 		if part.type == type:
@@ -500,13 +531,15 @@ func _predict_transform(delta: float) -> Transform3D:
 	return Transform3D(basis_.orthonormalized(), global_position + linear_velocity * delta)
 
 
-func _apply_input(sender: int, throttle: float, steer: float, handbrake: bool, boost: bool) -> void:
+func _apply_input(sender: int, throttle: float, steer: float, handbrake: bool, boost: bool,
+		winch: float) -> void:
 	if sender != driver_id:
 		return
 	_throttle = clampf(throttle, -1.0, 1.0)
 	_steer = clampf(steer, -1.0, 1.0)
 	_handbrake = handbrake
 	_boost = boost
+	_winch = clampf(winch, -1.0, 1.0)
 	_input_age = 0.0
 
 
@@ -758,8 +791,8 @@ func _rpc_request_reset() -> void:
 
 
 @rpc("any_peer", "call_remote", "unreliable_ordered")
-func _rpc_driver_input(throttle: float, steer: float, handbrake: bool, boost: bool) -> void:
-	_apply_input(multiplayer.get_remote_sender_id(), throttle, steer, handbrake, boost)
+func _rpc_driver_input(throttle: float, steer: float, handbrake: bool, boost: bool, winch: float) -> void:
+	_apply_input(multiplayer.get_remote_sender_id(), throttle, steer, handbrake, boost, winch)
 
 
 @rpc("any_peer", "call_remote", "reliable")
