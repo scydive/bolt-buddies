@@ -46,6 +46,19 @@ Your Godot .NET build opens this project fine; GDScript works in both builds.
 - Repair a damaged part by taking it off (right-click) and placing it again: placed parts are always whole.
 - Chipped parts weigh less. Debris is only for show: each machine throws its own.
 
+**Lighting and juice (done)**
+- Lighting: ACES tonemapping, ambient occlusion (soft contact shadows), glow, light fog, a nicer sky, softer
+  shadows and 4x MSAA anti-aliasing. All set on the WorldEnvironment and Sun in main.tscn, and under Rendering in the
+  project settings. These are Forward+ features; turn SSAO or MSAA down there if a PC struggles.
+- Effects (scripts/effects.gd), only for show and made by each machine itself:
+  - sparks where the vehicle hits something, and a dust puff on hard landings;
+  - puffs where chunks break off;
+  - dust from wheels rolling on the ground at speed;
+  - a glowing fire-and-smoke trail from boosters;
+  - a splash when the vehicle falls into the canyon, and confetti when an area is cleared.
+- Camera: shakes on crashes (hard if you're on the vehicle, less if you're nearby) and when you get launched, and
+  widens its view at speed.
+
 **Week 3: challenge area 1, "The Gap" (in progress)**
 - A canyon cuts across the map past the start line, with a jump ramp at its edge and a finish pad on the far side.
 - Cross the start line to start the timer. Drive onto the finish pad with **everyone on board** (riding or driving)
@@ -106,6 +119,7 @@ scripts/parts.gd         The parts catalog: grid, chunks, masses and colours, ho
                          and the rounded block mesh
 scripts/part_bin.gd      Part bins
 scripts/bean_body.gd     The bean character: shapes, procedural animation, visual ragdoll
+scripts/effects.gd       Particle effects: sparks, puffs, dust, booster trail, splash, confetti
 scripts/challenge_area.gd  A challenge area: start line, finish zone, timer, "everyone on board" check
 scenes/area_1.tscn       Area 1, The Gap: ramp, canyon, far side and finish pad
 scripts/menu.gd          Menu UI

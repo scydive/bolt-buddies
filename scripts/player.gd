@@ -32,6 +32,17 @@ const CAMERA_HEIGHT := 1.5
 ## The camera looks over the right shoulder, so the middle of the screen (where
 ## parts are aimed) isn't hidden behind our own body. Centred when driving.
 const CAMERA_SHOULDER := 0.8
+## The camera widens its view at speed, up to this much extra (degrees).
+const BASE_FOV := 70.0
+const SPEED_FOV := 12.0
+## Speeds (m/s) between which the view widens.
+const SPEED_FOV_FROM := 8.0
+const SPEED_FOV_TO := 24.0
+## Camera shake: how far it moves at full shake (m), and how fast it calms down.
+const SHAKE_DISTANCE := 0.35
+const SHAKE_DECAY := 1.8
+## Crashes further away than this don't shake our camera (m).
+const SHAKE_RANGE := 12.0
 const WALK_CAMERA_DISTANCE := 5.0
 const DRIVE_CAMERA_DISTANCE := 9.0
 const FALL_RESPAWN_HEIGHT := -25.0
@@ -90,6 +101,8 @@ var gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity")
 var _camera_yaw := 0.0
 var _camera_pitch := -0.35
 var _camera_shoulder := CAMERA_SHOULDER
+## 0 = calm, 1 = shaking as hard as it gets.
+var _shake := 0.0
 var _driving: Vehicle = null
 ## The vehicle we're standing on (or jumping above), or null.
 var _riding: Vehicle = null
@@ -143,6 +156,8 @@ func _ready() -> void:
 
 	if is_multiplayer_authority():
 		_setup_local_player()
+		for vehicle: Vehicle in get_tree().get_nodes_in_group("vehicles"):
+			vehicle.crashed.connect(_on_vehicle_crashed.bind(vehicle))
 	else:
 		_setup_remote_player()
 
@@ -517,6 +532,7 @@ func _push_out_of_vehicles() -> void:
 					+ Vector3.UP * (KNOCKBACK_LIFT + hit_speed * 0.3)
 			_knocked_down = true
 			_getup_left = GETUP_DELAY
+			add_shake(0.6)
 		else:
 			# A gentle nudge: don't keep walking into it, and move along with it.
 			var into := velocity.dot(-push_dir)
@@ -658,6 +674,33 @@ func _update_camera() -> void:
 			+ Vector3.UP * CAMERA_HEIGHT + yaw_basis * Vector3(_camera_shoulder, 0.0, 0.0)
 	camera_pivot.global_rotation = Vector3(0.0, _camera_yaw, 0.0)
 	spring_arm.rotation.x = _camera_pitch
+
+	var delta := get_process_delta_time()
+	# Shake: a wobble made of a few sine waves, strongest right after a hit.
+	_shake = maxf(_shake - SHAKE_DECAY * delta, 0.0)
+	var t := Time.get_ticks_msec() / 1000.0
+	var wobble := Vector2(sin(t * 41.0) + 0.5 * sin(t * 23.0 + 1.3), sin(t * 37.0 + 0.7) + 0.5 * sin(t * 29.0))
+	var amount := _shake * _shake * SHAKE_DISTANCE
+	camera.h_offset = wobble.x * amount
+	camera.v_offset = wobble.y * amount
+
+	# Speed: widen the view a little when going fast.
+	var speed := _riding.frame_velocity.length() if _riding else velocity.length()
+	var fast := clampf(inverse_lerp(SPEED_FOV_FROM, SPEED_FOV_TO, speed), 0.0, 1.0)
+	camera.fov = lerpf(camera.fov, BASE_FOV + SPEED_FOV * fast, 1.0 - exp(-3.0 * delta))
+
+
+## Shake our camera (0-1; adds up, to at most 1).
+func add_shake(amount: float) -> void:
+	_shake = minf(_shake + amount, 1.0)
+
+
+## A vehicle hit something: shake hard if we're on it, less if we're close by.
+func _on_vehicle_crashed(strength: float, at: Vector3, vehicle: Vehicle) -> void:
+	var amount := clampf(strength * 0.5, 0.2, 0.9)
+	if _riding != vehicle:
+		amount *= 0.5 * clampf(1.0 - global_position.distance_to(at) / SHAKE_RANGE, 0.0, 1.0)
+	add_shake(amount)
 
 
 # --- Remote: display --------------------------------------------------------

@@ -70,6 +70,10 @@ const CRASH_MAX_CHUNKS := 16
 const CRASH_SPEED_PER_CHUNK := 3.0
 const CRASH_COOLDOWN := 0.5
 const DEBRIS_LIFETIME := 6.0
+## Smaller bumps than a crash (like a hard landing) only make dust and shake.
+const BUMP_SPEED_CHANGE := 4.5
+## Wheels kick up dust above this speed (m/s).
+const DUST_SPEED := 3.0
 ## In the air (no wheel touching anything), the vehicle gently turns itself
 ## level and stops tumbling, so jumps land on the wheels. Arcade-style.
 const AIR_LEVELING := 6.0
@@ -87,10 +91,14 @@ var part_boxes: Array[AABB] = []
 ## How fast the vehicle moved this tick (world space). Same on every machine.
 var frame_velocity := Vector3.ZERO
 ## The parts built onto the vehicle.
-## cell (Vector3i) -> {type, rot, chunks, visual, shapes, wheel, flame}
+## cell (Vector3i) -> {type, rot, chunks, visual, shapes, wheel, flame, trail}
 var parts := {}
 ## Are the boosters firing? (Host: from the driver. Clients: from snapshots.)
 var boosting := false
+
+## Something hit hard (every machine; for camera shake). `strength` is about
+## 0.5 for a bump and 1 or more for a crash. `at` is in world space.
+signal crashed(strength: float, at: Vector3)
 ## Host: where the vehicle is put back when it falls off the map.
 ## A challenge area moves this to its checkpoint.
 var respawn_transform: Transform3D
@@ -104,6 +112,9 @@ var _snapshots: Array[Dictionary] = []
 var _simulating := true
 var _last_velocity := Vector3.ZERO
 var _crash_cooldown := 0.0
+var _bump_cooldown := 0.0
+## Dust emitter of each wheel (wheel instance id -> [wheel, emitter]).
+var _dust := {}
 ## Draws every block chunk of the vehicle as one smooth mesh.
 var _blocks_mesh: MeshInstance3D
 
@@ -151,8 +162,10 @@ func _physics_process(delta: float) -> void:
 	for part: Dictionary in parts.values():
 		if part.flame:
 			part.flame.visible = boosting
+			part.trail.emitting = boosting
 	# Capped, so a teleport (reset/respawn) doesn't count as a 1000 km/h hit.
 	frame_velocity = ((frame_transform.origin - previous_frame.origin) / delta).limit_length(40.0)
+	_update_dust()
 
 
 # --- Driver seat API (called by the local player) ---------------------------
@@ -302,15 +315,24 @@ func _air_control(delta: float) -> void:
 
 func _check_for_crash(delta: float) -> void:
 	_crash_cooldown = maxf(_crash_cooldown - delta, 0.0)
+	_bump_cooldown = maxf(_bump_cooldown - delta, 0.0)
 	var change := linear_velocity - _last_velocity
 	var velocity_before := _last_velocity
 	_last_velocity = linear_velocity
-	if change.length() < CRASH_SPEED_CHANGE or _crash_cooldown > 0.0 or parts.is_empty():
+	if change.length() < BUMP_SPEED_CHANGE:
 		return
-	_crash_cooldown = CRASH_COOLDOWN
-
+	# A crash always counts, even right after a bump (say, a hard landing).
+	var is_crash := change.length() >= CRASH_SPEED_CHANGE and _crash_cooldown <= 0.0
+	if _bump_cooldown > 0.0 and not is_crash:
+		return
+	_bump_cooldown = CRASH_COOLDOWN
 	# The side that hit is the one facing against the change in velocity.
 	var hit_side := (global_basis.inverse() * -change).normalized()
+	_rpc_crash_effects.rpc(frame_transform * _impact_point(hit_side),
+			frame_transform.basis * hit_side, change.length() / CRASH_SPEED_CHANGE)
+	if not is_crash or parts.is_empty():
+		return
+	_crash_cooldown = CRASH_COOLDOWN
 
 	# Every chunk left (wheels and boosters: every hit point, all at the part).
 	var chunks: Array[Dictionary] = []
@@ -346,6 +368,46 @@ func _check_for_crash(delta: float) -> void:
 		var remaining: int = left[cell] if Parts.count_chunks(left[cell]) >= Parts.MIN_CHUNKS[type] else 0
 		damage.append([cell, remaining])
 	_rpc_damage.rpc(damage, velocity_before)
+
+
+## Where the vehicle was hit, in its own space: its furthest point on that side
+## (a part, or the bed if there's nothing further out).
+func _impact_point(hit_side: Vector3) -> Vector3:
+	var best := Vector3(hit_side.x * 1.5, hit_side.y * 0.3, hit_side.z * 2.5)
+	for cell: Vector3i in parts:
+		var where := Parts.cell_to_local(cell) + hit_side * 0.5
+		if where.dot(hit_side) > best.dot(hit_side):
+			best = where
+	return best
+
+
+## Every frame tick: wheels on the ground at speed kick up dust. Every machine
+## checks for itself with a short ray under each wheel.
+func _update_dust() -> void:
+	for id: int in _dust.keys():
+		var wheel: Node = _dust[id][0]
+		if not is_instance_valid(wheel) or wheel.get_parent() != self:
+			_dust[id][1].queue_free()
+			_dust.erase(id)
+	var fast := frame_velocity.length() > DUST_SPEED
+	for child in get_children():
+		if child is not VehicleWheel3D:
+			continue
+		var wheel := child as VehicleWheel3D
+		var id := wheel.get_instance_id()
+		var reach := wheel.wheel_rest_length + wheel.wheel_radius
+		if not _dust.has(id):
+			var emitter := Effects.wheel_dust()
+			emitter.position = wheel.position + Vector3.DOWN * reach
+			add_child(emitter)
+			_dust[id] = [wheel, emitter]
+		var on_ground := false
+		if fast:
+			var from := frame_transform * wheel.position
+			var query := PhysicsRayQueryParameters3D.create(from,
+					from + frame_transform.basis.y * -(reach + 0.25), 1)
+			on_ground = not get_world_3d().direct_space_state.intersect_ray(query).is_empty()
+		_dust[id][1].emitting = on_ground
 
 
 func _has_part(type: Parts.Type) -> bool:
@@ -396,6 +458,7 @@ func _teleport(target: Transform3D) -> void:
 	angular_velocity = Vector3.ZERO
 	_last_velocity = Vector3.ZERO
 	_crash_cooldown = CRASH_COOLDOWN # A teleport isn't a crash.
+	_bump_cooldown = CRASH_COOLDOWN
 	reset_physics_interpolation()
 
 
@@ -468,7 +531,7 @@ func _add_part(cell: Vector3i, type: int, rotation_steps: int, chunks: int) -> v
 	if built.wheel:
 		add_child(built.wheel)
 	parts[cell] = {type = type, rot = rotation_steps, chunks = chunks, visual = built.visual,
-			shapes = built.shapes, wheel = built.wheel, flame = built.flame}
+			shapes = built.shapes, wheel = built.wheel, flame = built.flame, trail = built.trail}
 
 
 @rpc("authority", "call_local", "reliable")
@@ -476,6 +539,17 @@ func _rpc_remove_part(cell: Vector3i) -> void:
 	if parts.has(cell):
 		_remove_part_nodes(cell)
 		_on_parts_changed()
+
+
+## Every machine: sparks (or a dust puff for a landing) where something hit.
+@rpc("authority", "call_local", "unreliable")
+func _rpc_crash_effects(at: Vector3, hit_side: Vector3, strength: float) -> void:
+	var landing := hit_side.dot(Vector3.DOWN) > 0.7
+	if landing or strength < 1.0:
+		Effects.puff(at, Effects.DUST_COLOR, clampf(strength, 0.6, 1.5))
+	if not landing or strength >= 1.0:
+		Effects.sparks(at, -hit_side + Vector3.UP * 0.5, clampf(strength, 0.6, 2.0))
+	crashed.emit(strength, at)
 
 
 ## A crash damaged some parts. Each entry is [cell, chunks it has left]; 0 means
@@ -489,6 +563,7 @@ func _rpc_damage(damage: Array, velocity: Vector3) -> void:
 			continue
 		var part: Dictionary = parts[cell]
 		var where := frame_transform * Transform3D(Parts.rotation_basis(part.rot), Parts.cell_to_local(cell))
+		Effects.puff(where.origin, Parts.COLORS[part.type].lightened(0.3), 0.7)
 		if remaining == 0 and not Parts.has_chunk_shapes(part.type):
 			_throw_debris(Parts.build_debris(part.type, where, velocity + _toss()))
 		else:

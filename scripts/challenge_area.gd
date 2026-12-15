@@ -154,6 +154,11 @@ func _rpc_run_started(at: float) -> void:
 @rpc("authority", "call_local", "reliable")
 func _rpc_fell() -> void:
 	falls += 1
+	var vehicle := _vehicle()
+	var water := get_node_or_null("Water") as Node3D
+	if vehicle and water:
+		var at := vehicle.frame_transform.origin
+		Effects.splash(Vector3(at.x, water.global_position.y, at.z))
 
 
 @rpc("authority", "call_local", "reliable")
@@ -166,6 +171,8 @@ func _rpc_cleared(time: float, best: float) -> void:
 	running = false
 	cleared = true
 	best_time = best
+	for side: float in [-6.5, 6.5]:
+		Effects.confetti(finish.global_transform * Vector3(side, 0.5, 6.0))
 	var text := "AREA %d CLEARED!\n%s" % [area_number, format_time(time)]
 	if is_equal_approx(time, best):
 		text += "  (best!)"

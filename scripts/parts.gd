@@ -116,13 +116,14 @@ static func chunk_grid_cell(cell: Vector3i, rotation_steps: int, i: int) -> Vect
 ## - "shapes": CollisionShape3Ds (add them as direct children of the vehicle body)
 ## - "wheel": a VehicleWheel3D for wheels (add it to the vehicle), else null
 ## - "flame": the booster flame Node3D (show it while boosting), else null
+## - "trail": the booster's fire-and-smoke particles (emit while boosting), else null
 ## - "visual" of a block is empty: the vehicle draws all its blocks together.
 ## `chunks` is what's left of the part (see FULL_CHUNKS); -1 means all of it.
 static func build(type: Type, cell: Vector3i, rotation_steps: int, chunks := -1) -> Dictionary:
 	var full: int = FULL_CHUNKS[type]
 	chunks = full if chunks < 0 else chunks & full
 	var placement := Transform3D(rotation_basis(rotation_steps), cell_to_local(cell))
-	var result := {visual = Node3D.new(), shapes = [], wheel = null, flame = null}
+	var result := {visual = Node3D.new(), shapes = [], wheel = null, flame = null, trail = null}
 	var visual: Node3D = result.visual
 	visual.name = "%s_%d_%d_%d" % [NAMES[type], cell.x, cell.y, cell.z]
 	visual.transform = placement
@@ -171,6 +172,10 @@ static func build(type: Type, cell: Vector3i, rotation_steps: int, chunks := -1)
 			flame.visible = false
 			visual.add_child(flame)
 			result.flame = flame
+			var trail := Effects.booster_trail()
+			trail.position = Vector3(0, 0, -0.6)
+			visual.add_child(trail)
+			result.trail = trail
 			result.shapes.append(_shape(_box_shape(Vector3(0.6, 0.6, 0.9)), placement))
 		Type.WHEEL:
 			# The wheel IS the part: VehicleBody3D drives with every VehicleWheel3D
@@ -210,7 +215,7 @@ static func build_preview(type: Type) -> Node3D:
 		root.add_child(_mesh(block_mesh_of_one(), COLORS[type]))
 	var source: Node3D = built.wheel if built.wheel else built.visual
 	for child in source.get_children():
-		if child == built.flame:
+		if child == built.flame or child == built.trail:
 			continue
 		source.remove_child(child)
 		root.add_child(child)
