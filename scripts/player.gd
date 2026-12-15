@@ -47,6 +47,18 @@ const SHAKE_DECAY := 1.8
 const SHAKE_RANGE := 12.0
 const WALK_CAMERA_DISTANCE := 5.0
 const DRIVE_CAMERA_DISTANCE := 9.0
+## First person (V): eyes this high and this far forward (m), looking further
+## up and down than over the shoulder.
+const EYE_HEIGHT := 1.5
+const EYE_FORWARD := 0.2
+const FIRST_PERSON_MIN_PITCH := -1.45
+const FIRST_PERSON_MAX_PITCH := 1.35
+## Where a held part is shown in first person: in front of the camera, low right.
+const FIRST_PERSON_HELD := Vector3(0.45, -0.4, -1.0)
+## Where a held part is shown otherwise: over our head (as in player.tscn).
+const HELD_ABOVE_HEAD := Transform3D(Vector3(0.5, 0, 0), Vector3(0, 0.5, 0), Vector3(0, 0, 0.5), Vector3(0, 2.1, 0))
+## How quickly the camera moves between the views (higher is faster).
+const VIEW_SWITCH_SPEED := 10.0
 const FALL_RESPAWN_HEIGHT := -25.0
 ## Moving further than this in one tick counts as a teleport, not speed (m).
 const TELEPORT_DISTANCE := 3.0
@@ -99,10 +111,17 @@ var held_part := -1:
 
 var gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity")
 
+## Looking through our own eyes (V) instead of over the shoulder. Static, so it
+## stays as it was when the scene reloads (after leaving a game).
+static var first_person := false
+
 # Owner-side state
 var _camera_yaw := 0.0
 var _camera_pitch := -0.35
 var _camera_shoulder := CAMERA_SHOULDER
+## 0 = over the shoulder, 1 = first person; moves smoothly between them.
+var _view_blend := 0.0
+var _aim_dot: Control
 ## 0 = calm, 1 = shaking as hard as it gets.
 var _shake := 0.0
 var _driving: Vehicle = null
@@ -176,6 +195,8 @@ func _setup_local_player() -> void:
 	# Godot not to also do it for the walkable layer.
 	platform_floor_layers = 0xFFFFFFFF ^ WALKABLE_MASK
 	display_name = Network.player_name
+	_build_aim_dot()
+	_view_blend = 1.0 if first_person else 0.0
 	_respawn()
 	_capture_mouse(true)
 
@@ -248,10 +269,13 @@ func _unhandled_input(event: InputEvent) -> void:
 		if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 			_ignore_next_click = true
 		_capture_mouse(true)
+	elif event.is_action_pressed("toggle_view"):
+		first_person = not first_person
 	elif event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		_camera_yaw -= event.relative.x * MOUSE_SENSITIVITY
-		_camera_pitch = clampf(_camera_pitch - event.relative.y * MOUSE_SENSITIVITY,
-				MIN_PITCH, MAX_PITCH)
+		var low := FIRST_PERSON_MIN_PITCH if first_person else MIN_PITCH
+		var high := FIRST_PERSON_MAX_PITCH if first_person else MAX_PITCH
+		_camera_pitch = clampf(_camera_pitch - event.relative.y * MOUSE_SENSITIVITY, low, high)
 
 
 func _physics_process(delta: float) -> void:
@@ -300,7 +324,10 @@ func _walk(delta: float) -> void:
 	# On a vehicle, this is our walking relative to it (we were carried above).
 	move_and_slide()
 
-	if direction.length_squared() > 0.01:
+	if _in_first_person():
+		# Face where we look, so others can see where we're looking.
+		model.rotation.y = lerp_angle(model.rotation.y, _camera_yaw, TURN_SPEED * delta)
+	elif direction.length_squared() > 0.01:
 		var facing := atan2(-direction.x, -direction.z)
 		model.rotation.y = lerp_angle(model.rotation.y, facing, TURN_SPEED * delta)
 
@@ -340,13 +367,11 @@ func _update_driving_state() -> void:
 	if _driving: # Just got out: step off to the side, keeping the vehicle's speed.
 		var carried := _ride_velocity
 		collision_shape.disabled = false
-		spring_arm.spring_length = WALK_CAMERA_DISTANCE
 		_teleport(_driving.exit_transform().origin)
 		velocity = carried
 	_driving = now_driving
 	if _driving: # Just got in.
 		collision_shape.disabled = true
-		spring_arm.spring_length = DRIVE_CAMERA_DISTANCE
 		_start_riding(_driving)
 		_camera_yaw = _yaw_of(_driving.frame_transform) + PI # Camera behind the vehicle.
 		reset_physics_interpolation()
@@ -773,11 +798,28 @@ func _update_camera() -> void:
 	# so mouse look stays instant and movement looks smooth at any refresh rate.
 	var target_shoulder := 0.0 if _driving else CAMERA_SHOULDER
 	_camera_shoulder = lerpf(_camera_shoulder, target_shoulder, 1.0 - exp(-6.0 * get_process_delta_time()))
+	# First person: blend the camera in to our eyes (and back out).
+	var fp := _in_first_person()
+	_view_blend = move_toward(_view_blend, 1.0 if fp else 0.0, VIEW_SWITCH_SPEED * get_process_delta_time())
+	var blend := smoothstep(0.0, 1.0, _view_blend)
+	var distance := DRIVE_CAMERA_DISTANCE if _driving else WALK_CAMERA_DISTANCE
+	spring_arm.spring_length = lerpf(distance, 0.0, blend)
+	if not fp:
+		_camera_pitch = clampf(_camera_pitch, MIN_PITCH, MAX_PITCH)
+	# Our own torso is hidden once the camera is (nearly) inside it.
+	if blend > 0.8:
+		camera.cull_mask &= ~BeanBody.OWN_BODY_LAYER
+	else:
+		camera.cull_mask |= BeanBody.OWN_BODY_LAYER
+	_aim_dot.visible = blend > 0.99 and not _driving
 	var yaw_basis := Basis(Vector3.UP, _camera_yaw)
+	var over_shoulder := Vector3.UP * CAMERA_HEIGHT + yaw_basis * Vector3(_camera_shoulder, 0.0, 0.0)
+	var eyes := Vector3.UP * EYE_HEIGHT + yaw_basis * Vector3(0.0, 0.0, -EYE_FORWARD)
 	camera_pivot.global_position = get_global_transform_interpolated().origin \
-			+ Vector3.UP * CAMERA_HEIGHT + yaw_basis * Vector3(_camera_shoulder, 0.0, 0.0)
+			+ over_shoulder.lerp(eyes, blend)
 	camera_pivot.global_rotation = Vector3(0.0, _camera_yaw, 0.0)
 	spring_arm.rotation.x = _camera_pitch
+	_place_held_part(blend)
 
 	var delta := get_process_delta_time()
 	# Shake: a wobble made of a few sine waves, strongest right after a hit.
@@ -792,6 +834,48 @@ func _update_camera() -> void:
 	var speed := _riding.frame_velocity.length() if _riding else velocity.length()
 	var fast := clampf(inverse_lerp(SPEED_FOV_FROM, SPEED_FOV_TO, speed), 0.0, 1.0)
 	camera.fov = lerpf(camera.fov, BASE_FOV + SPEED_FOV * fast, 1.0 - exp(-3.0 * delta))
+
+
+## In first person right now? Not while knocked down: then the camera pulls
+## out, so we see ourselves fly.
+func _in_first_person() -> bool:
+	return first_person and not _knocked_down
+
+
+## Over our head, or (first person) in front of the camera where we can see it.
+func _place_held_part(blend: float) -> void:
+	var in_hand := blend >= 0.5 and not _driving
+	if held_part_holder.top_level != in_hand:
+		held_part_holder.top_level = in_hand
+		# We place it every rendered frame ourselves, like the camera.
+		held_part_holder.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF \
+				if in_hand else Node.PHYSICS_INTERPOLATION_MODE_INHERIT
+		if not in_hand:
+			held_part_holder.transform = HELD_ABOVE_HEAD
+	if in_hand:
+		held_part_holder.global_transform = camera.global_transform \
+				* Transform3D(Basis.from_euler(Vector3(0.2, -0.5, 0.0)).scaled(Vector3.ONE * 0.4),
+				FIRST_PERSON_HELD)
+
+
+## A small dot in the middle of the screen, only in first person (aiming at a
+## part or a piece of loot is harder without your body to judge by).
+func _build_aim_dot() -> void:
+	var layer := CanvasLayer.new()
+	add_child(layer)
+	_aim_dot = Panel.new()
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(1, 1, 1, 0.85)
+	style.set_corner_radius_all(4)
+	style.border_color = Color(0, 0, 0, 0.5)
+	style.set_border_width_all(1)
+	_aim_dot.add_theme_stylebox_override("panel", style)
+	_aim_dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_aim_dot.size = Vector2(7, 7)
+	_aim_dot.set_anchors_preset(Control.PRESET_CENTER)
+	_aim_dot.position -= _aim_dot.size * 0.5
+	_aim_dot.visible = false
+	layer.add_child(_aim_dot)
 
 
 ## Shake our camera (0-1; adds up, to at most 1).

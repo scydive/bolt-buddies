@@ -136,6 +136,13 @@ Your Godot .NET build opens this project fine; GDScript works in both builds.
 - In the editor: move the route's points, then tick **Rebuild** on Terrain and Scatter. Change a piece's
   **Distance** and it slides along the road.
 
+**First-person view**
+- **V** switches between looking over the shoulder and looking through your bean's eyes. It's just for you:
+  everyone picks their own, and it stays as you set it until you quit.
+- In first person your own body is hidden from your camera (others still see you, turning to face where you look),
+  a part you're holding shows in front of you, and a small dot marks the middle of the screen for aiming.
+- Getting knocked down pulls the camera out so you see yourself fly, then goes back in once you're up.
+
 ## Controls
 
 | Key | Action |
@@ -145,6 +152,7 @@ Your Godot .NET build opens this project fine; GDScript works in both builds.
 | E | Take the driver seat (stand near it) or get out; grab a part from a bin (or buy a locked one); take a part from a crate or use a toolbox; pick up loot, or put it down in front of you |
 | R | Flip the vehicle back onto its wheels |
 | T | Regroup: the vehicle and the crew go back to the last checkpoint |
+| V | Switch between first person and over-the-shoulder view |
 | Tab | Show or hide the results after finishing a level |
 | Left mouse | Place the part you're holding, or throw the loot you're carrying |
 | Right mouse | Take a part off the vehicle, or put away the part you're holding |

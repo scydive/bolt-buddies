@@ -26,6 +26,11 @@ const ARM_RADIUS := 0.1
 ## Arms hang a little away from the body.
 const ARM_REST_ANGLE := 0.25
 
+## A render layer only for our own torso (and its eyes). The first-person camera
+## leaves it out, so we don't see the inside of our own head; everyone else's
+## cameras still see it.
+const OWN_BODY_LAYER := 1 << 19
+
 ## How quickly limbs move to their target pose.
 const POSE_SMOOTHING := 15.0
 ## How strongly the ragdoll torso is pulled towards the capsule.
@@ -225,6 +230,8 @@ func _build_body() -> void:
 		var pupil := _sphere(0.05, black)
 		pupil.position = Vector3(0, 0, -0.08)
 		eye.add_child(pupil)
+	for mesh in [_torso] + _torso.find_children("*", "MeshInstance3D", true, false):
+		mesh.layers = OWN_BODY_LAYER # Only this layer, or the camera would still see it.
 
 	_arm_left = _limb("ArmLeft", Vector3(SHOULDER.x, SHOULDER.y, 0), ARM_RADIUS, ARM_LENGTH)
 	_arm_right = _limb("ArmRight", Vector3(-SHOULDER.x, SHOULDER.y, 0), ARM_RADIUS, ARM_LENGTH)
