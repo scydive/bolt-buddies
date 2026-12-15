@@ -2,10 +2,13 @@ class_name Tools
 ## The hand tools every player carries: pick one with 1, 2 or 3 (the same key
 ## again puts it away). Hands full of a part or loot? Then the tool waits.
 ##
-##   ROPE     Click something to tie a rope to it, and walk off with the other
-##            end (you can drag things that way). Click something else to tie
-##            that end too. Right-click a rope to untie it (or let go of the end
-##            you hold). See ropes.gd.
+##   ROPE     Click something to tie a rope to it, or hold the button to swing
+##            a lasso and let go to throw it (the longer you swing, the further
+##            it goes): it catches loot, players or the vehicle. Then walk off
+##            with the other end (you can drag light things that way), and click
+##            something else to tie that end too (near a winch: onto its drum).
+##            Right-click a rope to untie it (or let go of the end you hold).
+##            See ropes.gd.
 ##   WRENCH   Hold the left button on a dented part of the vehicle to fix it.
 ##   GRABBER  Click loot up to GRAB_REACH away to yank it towards you.
 
@@ -18,11 +21,11 @@ const NAMES := {
 	Tool.GRABBER: "Grabber",
 }
 const HINTS := {
-	Tool.ROPE: "Click something to tie a rope to it  |  Right-click a rope to untie it",
+	Tool.ROPE: "Click: tie a rope to it  |  Hold & let go: throw a lasso  |  Right-click a rope: untie it",
 	Tool.WRENCH: "Hold the left button on a dented part to fix it",
 	Tool.GRABBER: "Click loot to yank it towards you",
 }
-const HOLDING_ROPE_HINT := "Click where to tie the other end  |  Right-click to let go"
+const HOLDING_ROPE_HINT := "Click where to tie your end (a winch: onto its drum)  |  Right-click to let go"
 
 ## How far away you can use the rope and the wrench (m, from you).
 const REACH := 6.5
@@ -32,6 +35,14 @@ const GRAB_REACH := 14.0
 const WRENCH_TIME := 1.2
 ## Seconds between grabs.
 const GRAB_COOLDOWN := 0.6
+## Lasso: a press shorter than this is a click (tie it right here). Longer, you
+## swing it, and after LASSO_CHARGE_TIME more it goes as far as it can (m/s).
+const LASSO_TAP_TIME := 0.2
+const LASSO_CHARGE_TIME := 0.9
+const LASSO_MIN_SPEED := 8.0
+const LASSO_MAX_SPEED := 15.0
+## Thrown a bit upwards, so it arcs (m/s).
+const LASSO_LIFT := 3.0
 
 const ROPE_COLOR := Color(0.78, 0.62, 0.38)
 

@@ -80,6 +80,10 @@ const AIR_LEVELING := 6.0
 const AIR_SPIN_DAMPING := 3.0
 ## How fast a winch reels rope in or lets it out (m/s).
 const WINCH_SPEED := 1.6
+## How close to a winch's drum a player must stand to crank it (m).
+const WINCH_REACH := 2.2
+## A crank stops if no word from the player for this long (s).
+const CRANK_TIMEOUT := 0.25
 
 ## Peer id of the driver, or 0 when the seat is free. Decided by the host.
 var driver_id := 0
@@ -109,7 +113,8 @@ var _throttle := 0.0
 var _steer := 0.0
 var _handbrake := false
 var _boost := false
-var _winch := 0.0
+## Host: cell -> {direction, age}: the winches players are cranking.
+var _cranks := {}
 var _input_age := 0.0
 var _snapshots: Array[Dictionary] = []
 var _simulating := true
@@ -265,13 +270,51 @@ func reset_to_checkpoint() -> void:
 	_teleport(respawn_transform)
 
 
-## The driver calls this every physics tick. `winch`: 1 reels winch ropes in,
-## -1 lets them out.
-func send_input(throttle: float, steer: float, handbrake: bool, boost: bool, winch := 0.0) -> void:
+## The driver calls this every physics tick.
+func send_input(throttle: float, steer: float, handbrake: bool, boost: bool) -> void:
 	if multiplayer.is_server():
-		_apply_input(multiplayer.get_unique_id(), throttle, steer, handbrake, boost, winch)
+		_apply_input(multiplayer.get_unique_id(), throttle, steer, handbrake, boost)
 	else:
-		_rpc_driver_input.rpc_id(1, throttle, steer, handbrake, boost, winch)
+		_rpc_driver_input.rpc_id(1, throttle, steer, handbrake, boost)
+
+
+## A player standing at the winch in `cell` calls this every physics tick while
+## they crank it: `direction` 1 reels in, -1 lets out.
+func send_crank(cell: Vector3i, direction: int) -> void:
+	if multiplayer.is_server():
+		_try_crank(multiplayer.get_unique_id(), cell, direction)
+	else:
+		_rpc_crank.rpc_id(1, cell, direction)
+
+
+## Where the drum of the winch in `cell` is, in the world (for prompts).
+func winch_drum_position(cell: Vector3i) -> Vector3:
+	return get_global_transform_interpolated() * (Parts.cell_to_local(cell) + Parts.WINCH_DRUM)
+
+
+## The winch nearest `position` within WINCH_REACH (its cell), or null.
+func winch_near(position_: Vector3) -> Variant:
+	var best: Variant = null
+	var best_distance := WINCH_REACH
+	for cell: Vector3i in parts:
+		if parts[cell].type != Parts.Type.WINCH:
+			continue
+		var distance := (frame_transform * (Parts.cell_to_local(cell) + Parts.WINCH_DRUM)).distance_to(position_)
+		if distance < best_distance:
+			best_distance = distance
+			best = cell
+	return best
+
+
+## Turn the drum of the winch at `point` (vehicle space) by `rope_change` metres
+## of rope, so you can see it work. Just for show, on every machine.
+func spin_winch(point: Vector3, rope_change: float) -> void:
+	var cell := Parts.local_to_cell(point - Parts.WINCH_DRUM)
+	if not parts.has(cell) or parts[cell].type != Parts.Type.WINCH:
+		return
+	var drum: Node3D = parts[cell].visual.find_child("Drum", true, false)
+	if drum:
+		drum.rotate_object_local(Vector3.UP, rope_change / 0.2)
 
 
 # --- Building API (called by the local player) -------------------------------
@@ -333,7 +376,6 @@ func _simulate(delta: float) -> void:
 		_steer = 0.0
 		_handbrake = false
 		_boost = false
-		_winch = 0.0
 
 	var forward_speed := global_basis.z.dot(linear_velocity)
 	var speed_factor := clampf(absf(forward_speed) / MAX_SPEED, 0.0, 1.0)
@@ -368,10 +410,7 @@ func _simulate(delta: float) -> void:
 			apply_force(global_basis * push * Parts.thrust(part.type),
 					global_basis * Parts.cell_to_local(cell))
 
-	if not is_zero_approx(_winch) and _has_part(Parts.Type.WINCH):
-		var ropes := Ropes.find(get_tree())
-		if ropes:
-			ropes.reel(self, -_winch * WINCH_SPEED * delta)
+	_turn_winches(delta)
 
 	_air_control(delta)
 	_check_for_crash(delta)
@@ -531,15 +570,41 @@ func _predict_transform(delta: float) -> Transform3D:
 	return Transform3D(basis_.orthonormalized(), global_position + linear_velocity * delta)
 
 
-func _apply_input(sender: int, throttle: float, steer: float, handbrake: bool, boost: bool,
-		winch: float) -> void:
+## Host: a player cranks a winch (if they stand close enough).
+func _try_crank(peer_id: int, cell: Vector3i, direction: int) -> void:
+	if not parts.has(cell) or parts[cell].type != Parts.Type.WINCH:
+		return
+	var players := get_tree().current_scene.get_node_or_null("Players")
+	var player := players.get_node_or_null(str(peer_id)) as Node3D if players else null
+	if player == null:
+		return
+	var drum := frame_transform * (Parts.cell_to_local(cell) + Parts.WINCH_DRUM)
+	if drum.distance_to(player.global_position + Vector3.UP) > WINCH_REACH + 1.5: # Allowing for lag.
+		return
+	_cranks[cell] = {direction = clampi(direction, -1, 1), age = 0.0}
+
+
+## Host: reel the ropes of every winch someone is cranking.
+func _turn_winches(delta: float) -> void:
+	if _cranks.is_empty():
+		return
+	var ropes := Ropes.find(get_tree())
+	for cell: Vector3i in _cranks.keys():
+		var crank: Dictionary = _cranks[cell]
+		crank.age += delta
+		if crank.age > CRANK_TIMEOUT or not parts.has(cell) or parts[cell].type != Parts.Type.WINCH:
+			_cranks.erase(cell)
+		elif ropes:
+			ropes.reel(self, Parts.cell_to_local(cell) + Parts.WINCH_DRUM, -crank.direction * WINCH_SPEED * delta)
+
+
+func _apply_input(sender: int, throttle: float, steer: float, handbrake: bool, boost: bool) -> void:
 	if sender != driver_id:
 		return
 	_throttle = clampf(throttle, -1.0, 1.0)
 	_steer = clampf(steer, -1.0, 1.0)
 	_handbrake = handbrake
 	_boost = boost
-	_winch = clampf(winch, -1.0, 1.0)
 	_input_age = 0.0
 
 
@@ -791,8 +856,13 @@ func _rpc_request_reset() -> void:
 
 
 @rpc("any_peer", "call_remote", "unreliable_ordered")
-func _rpc_driver_input(throttle: float, steer: float, handbrake: bool, boost: bool, winch: float) -> void:
-	_apply_input(multiplayer.get_remote_sender_id(), throttle, steer, handbrake, boost, winch)
+func _rpc_driver_input(throttle: float, steer: float, handbrake: bool, boost: bool) -> void:
+	_apply_input(multiplayer.get_remote_sender_id(), throttle, steer, handbrake, boost)
+
+
+@rpc("any_peer", "call_remote", "unreliable_ordered")
+func _rpc_crank(cell: Vector3i, direction: int) -> void:
+	_try_crank(multiplayer.get_remote_sender_id(), cell, direction)
 
 
 @rpc("any_peer", "call_remote", "reliable")

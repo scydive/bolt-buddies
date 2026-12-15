@@ -19,9 +19,18 @@ extends Node3D
 ## The host decides which ropes exist (and when one snaps) and tells everyone;
 ## everyone draws them from where the ends are on their own screen.
 ##
+## Lasso: hold the button to swing the rope, let go to throw it. The host flies
+## the loop (a point with gravity); the first loot, player or vehicle it touches
+## gets tied, and the thrower holds the other end. A loop that hits the ground
+## (or flies for too long) is a miss and the rope goes away.
+##
+## Heavy loot (chest, statue) doesn't budge for one player pulling a rope by
+## hand: it takes two or more pulling at once (each at most HEAVY_PULL), or a
+## winch.
+##
 ## Winch: a rope tied to the vehicle close to a winch part goes onto its drum.
-## While the driver holds the winch keys, the host makes every rope on the
-## vehicle's winches shorter (or longer), and the rope pulls the rest.
+## A player standing at the winch cranks it (vehicle.gd): the host makes the
+## ropes on that drum shorter (or longer), and the rope pulls the rest.
 ##
 ## Ends are sent as [node path, point]: the point is in the thing's own space,
 ## or a world position when the path is "" (the world).
@@ -60,8 +69,21 @@ const WINCH_SNAP := 0.9
 ## this much further than the rope is long (m).
 const TOWED_SLACK := 3.0
 ## A winch stops reeling in when its rope pulls harder than this (N), so it
-## can't snap its own rope on a stuck load.
-const WINCH_STALL_TENSION := 4000.0
+## can't snap its own rope on a stuck load. Pulled harder still (WINCH_SLIP_TENSION),
+## its brake slips and lets rope out (m/s): a load jammed against the vehicle
+## must not keep straining against it (that shoved the vehicle along).
+const WINCH_STALL_TENSION := 3000.0
+const WINCH_SLIP_TENSION := 3500.0
+const WINCH_SLIP_SPEED := 1.0
+## Each player pulling heavy loot by hand pulls at most this hard (N): one
+## isn't enough to move it at all (see _hand_pullers()), two drag it slowly.
+const HEAVY_PULL := 800.0
+## A lasso loop catches things this close to it (m), and flies at most this long (s).
+const LOOP_RADIUS := 0.55
+const LOOP_MAX_FLIGHT := 3.0
+## Right after the throw it doesn't catch anything yet (s): not the vehicle you
+## stand on as you throw it.
+const LOOP_ARM_TIME := 0.12
 ## How often the host sends rope lengths while a winch turns (s).
 const LENGTH_SYNC_INTERVAL := 0.1
 
@@ -75,6 +97,11 @@ var _next_id := 1
 ## Host: ropes whose length changed since we last sent lengths.
 var _reeled := {}
 var _length_sync_left := 0.0
+## Host: id -> {position, velocity, age}: lasso loops in the air. (Everyone
+## has the rope; its loop end is a world point the host keeps moving.)
+var _flights := {}
+## Drawn lasso loops: id -> MeshInstance3D.
+var _loops := {}
 var _mesh: ImmediateMesh
 var _material: StandardMaterial3D
 
@@ -155,7 +182,7 @@ func player_pull(player: CharacterBody3D, riding: Vehicle) -> Vector3:
 			other = rope.a
 		else:
 			continue
-		if other[0] == my_path:
+		if other[0] == my_path or rope.get("flying", false):
 			continue
 		var other_node := _node(other[0])
 		if riding and other_node == riding:
@@ -171,6 +198,9 @@ func player_pull(player: CharacterBody3D, riding: Vehicle) -> Vector3:
 			share = other_node.mass / (other_node.mass + PLAYER_MASS)
 		elif other_node is CharacterBody3D:
 			share = 0.5 # Two players pull each other.
+		if other_node is Loot and other_node.is_heavy() and other_node.carrier_id == 0:
+			# It won't budge for one of us; with help it gives way slowly.
+			share = 1.0 if _hand_pullers(other_node) < 2 else 0.85
 		var other_velocity := _end_velocity(other_node)
 		var apart := (player.velocity - other_velocity).dot(-direction) # How fast we separate.
 		var correction := minf(stretch * STIFFNESS / player.get_physics_process_delta_time(),
@@ -179,15 +209,16 @@ func player_pull(player: CharacterBody3D, riding: Vehicle) -> Vector3:
 	return change
 
 
-## Host: reel the ropes on `vehicle`'s winches in (amount < 0) or out (> 0) by
-## `amount` metres.
-func reel(vehicle: Vehicle, amount: float) -> void:
+## Host: reel the ropes on the winch drum at `drum` (in `vehicle`'s space) in
+## (amount < 0) or out (> 0) by `amount` metres.
+func reel(vehicle: Vehicle, drum: Vector3, amount: float) -> void:
 	var path := str(vehicle.get_path())
 	for id: int in ropes:
 		var rope: Dictionary = ropes[id]
 		if rope.holder != 0:
 			continue
-		if not (rope.a[0] == path or rope.b[0] == path) or not _on_winch(rope):
+		if not ((rope.a[0] == path and rope.a[1].is_equal_approx(drum))
+				or (rope.b[0] == path and rope.b[1].is_equal_approx(drum))):
 			continue
 		var length: float = rope.length
 		if amount < 0.0 and _tension.get(id, 0.0) > WINCH_STALL_TENSION:
@@ -195,7 +226,9 @@ func reel(vehicle: Vehicle, amount: float) -> void:
 		if amount < 0.0: # Take up the slack first, so reeling in pulls right away.
 			var distance := _end_position(rope.a, false).distance_to(_end_position(rope.b, false))
 			length = minf(length, distance + 0.05)
+		var before: float = rope.length
 		rope.length = clampf(length + amount, MIN_LENGTH, MAX_LENGTH)
+		vehicle.spin_winch(drum, rope.length - before)
 		_reeled[id] = true
 
 
@@ -232,14 +265,47 @@ func towed_by(vehicle: Vehicle) -> Array[Loot]:
 	return found
 
 
+## Throw a lasso from `from` with `velocity` (we hold the other end).
+func request_lasso(from: Vector3, velocity: Vector3) -> void:
+	if multiplayer.is_server():
+		_try_lasso(multiplayer.get_unique_id(), from, velocity)
+	else:
+		_rpc_request_lasso.rpc_id(1, from, velocity)
+
+
+## How many players pull this heavy loot by hand right now (their rope stretched).
+func _hand_pullers(loot: Loot) -> int:
+	var path := str(loot.get_path())
+	var count := 0
+	for rope: Dictionary in ropes.values():
+		if rope.get("flying", false):
+			continue
+		var other: Array
+		if rope.a[0] == path:
+			other = rope.b
+		elif rope.b[0] == path:
+			other = rope.a
+		else:
+			continue
+		if not (_node(other[0]) is CharacterBody3D):
+			continue
+		if _end_position(rope.a, false).distance_to(_end_position(rope.b, false)) > rope.length:
+			count += 1
+	return count
+
+
 # --- Every tick -----------------------------------------------------------------
 
 func _physics_process(delta: float) -> void:
 	if not multiplayer.has_multiplayer_peer() or not multiplayer.is_server():
 		return
+	_fly_loops(delta)
 	var snapped: Array[int] = []
+	var pullers := {} # Heavy loot -> how many players pull it by hand.
 	for id: int in ropes:
 		var rope: Dictionary = ropes[id]
+		if rope.get("flying", false):
+			continue
 		var a := _end_state(rope.a)
 		var b := _end_state(rope.b)
 		if a.is_empty() or b.is_empty():
@@ -251,6 +317,7 @@ func _physics_process(delta: float) -> void:
 			snapped.append(id)
 			continue
 		if stretch <= 0.0 or distance < 0.001:
+			_tension[id] = lerpf(_tension.get(id, 0.0), 0.0, 0.08) # Slack: it eases off.
 			continue
 		var direction := offset / distance # From a to b.
 		# How easily each end gives way along the rope: pulling off-centre also
@@ -263,16 +330,28 @@ func _physics_process(delta: float) -> void:
 		var correction := minf(stretch * STIFFNESS / delta, MAX_CORRECTION_SPEED)
 		var speed_change := apart + correction
 		if speed_change <= 0.0:
+			_tension[id] = lerpf(_tension.get(id, 0.0), 0.0, 0.08) # Slack: it eases off.
 			continue
 		var impulse := direction * speed_change / inverse_mass * 0.8 # A bit soft: no jitter.
 		if a.is_player or b.is_player:
 			impulse = impulse.limit_length(PLAYER_PULL * delta) # They pull themselves.
+			var loot := (a.body if a.body is Loot else b.body) as Loot
+			if loot and loot.is_heavy():
+				if not pullers.has(loot):
+					pullers[loot] = _hand_pullers(loot)
+				if pullers[loot] < 2:
+					continue # One player can't budge it.
+				impulse = impulse.limit_length(HEAVY_PULL * delta)
 		else:
 			var tension: float = lerpf(_tension.get(id, 0.0), impulse.length() / delta, 0.08)
 			_tension[id] = tension
-			if tension > (WINCH_SNAP_TENSION if _on_winch(rope) else SNAP_TENSION):
+			var on_winch := _on_winch(rope)
+			if tension > (WINCH_SNAP_TENSION if on_winch else SNAP_TENSION):
 				snapped.append(id)
 				continue
+			if on_winch and tension > WINCH_SLIP_TENSION:
+				rope.length = minf(rope.length + WINCH_SLIP_SPEED * delta, MAX_LENGTH)
+				_reeled[id] = true
 		for end: Dictionary in [a, b]:
 			if end.body is Loot:
 				end.body.rope_pulled_frame = Engine.get_physics_frames()
@@ -295,6 +374,93 @@ func _physics_process(delta: float) -> void:
 				lengths.append(ropes[id].length)
 		_reeled.clear()
 		_rpc_lengths.rpc(ids, lengths)
+
+
+## Host: move the lasso loops in the air; tie the ones that catch something.
+func _fly_loops(delta: float) -> void:
+	if _flights.is_empty():
+		return
+	var space := get_world_3d().direct_space_state
+	var positions := {}
+	for id: int in _flights.keys():
+		var flight: Dictionary = _flights[id]
+		var rope: Dictionary = ropes.get(id, {})
+		if rope.is_empty():
+			_flights.erase(id)
+			continue
+		flight.age += delta
+		var from: Vector3 = flight.position
+		flight.velocity += Vector3.DOWN * 9.8 * delta
+		var to: Vector3 = from + flight.velocity * delta
+		# The rope is only so long: at its end the loop swings round instead of flying on.
+		var hand := _end_position(rope.b, false)
+		if to.distance_to(hand) > MAX_LENGTH:
+			to = hand + (to - hand).normalized() * MAX_LENGTH
+			var out := (to - hand).normalized()
+			flight.velocity -= out * maxf(flight.velocity.dot(out), 0.0)
+		flight.position = to
+		positions[id] = to
+		var caught := _loop_catch(space, from, to, rope, flight.age) if flight.age > LOOP_ARM_TIME else []
+		if caught.size() == 1 and caught[0] == "miss" or flight.age > LOOP_MAX_FLIGHT:
+			_flights.erase(id)
+			_rpc_remove.rpc(id, false)
+			continue
+		if caught.size() == 2:
+			_flights.erase(id)
+			# Caught! We hold the other end: it pays out as we walk off, up to its full length.
+			var tied := {a = caught, b = rope.b, holder = rope.holder, length = MAX_LENGTH}
+			_rpc_set.rpc(id, tied)
+			_rpc_set(id, tied)
+			Effects.puff(to, Tools.ROPE_COLOR.lightened(0.3), 0.35)
+			continue
+		rope.a = ["", to]
+	if not positions.is_empty():
+		_rpc_loops.rpc(positions)
+
+
+## What a loop flying from `from` to `to` catches: a rope end ([path, point]),
+## ["miss"] if it hit the ground (or something it can't tie to), or [] if nothing.
+func _loop_catch(space: PhysicsDirectSpaceState3D, from: Vector3, to: Vector3, rope: Dictionary,
+		_age: float) -> Array:
+	var thrower := _node(rope.b[0])
+	# Players first: their bodies aren't in the host's physics world.
+	for player in get_tree().get_nodes_in_group("players"):
+		if player == thrower:
+			continue
+		var chest: Vector3 = player.global_position + PLAYER_POINT
+		if Geometry3D.get_closest_point_to_segment(chest, from, to).distance_to(chest) < LOOP_RADIUS + 0.3:
+			return [str(player.get_path()), PLAYER_POINT]
+	var exclude: Array[RID] = []
+	if thrower is CollisionObject3D:
+		exclude.append(thrower.get_rid())
+	var ray := PhysicsRayQueryParameters3D.create(from, to, 1 | 8 | 16, exclude)
+	var hit := space.intersect_ray(ray)
+	var collider: Object = hit.collider if not hit.is_empty() else null
+	var at: Vector3 = hit.position if not hit.is_empty() else to
+	if collider == null or collider is StaticBody3D:
+		# Nearly touching loot or the vehicle still catches it (it's a loop).
+		var sphere := SphereShape3D.new()
+		sphere.radius = LOOP_RADIUS
+		var query := PhysicsShapeQueryParameters3D.new()
+		query.shape = sphere
+		query.transform = Transform3D(Basis(), at)
+		query.collision_mask = 8 | 16
+		query.exclude = exclude
+		for found: Dictionary in space.intersect_shape(query, 4):
+			if found.collider is Loot or found.collider is Vehicle:
+				collider = found.collider
+				break
+	if collider is Loot:
+		if collider.carrier_id != 0:
+			return [] # Someone carries it: fly on.
+		return [str(collider.get_path()), Vector3.ZERO]
+	if collider is Vehicle:
+		var point: Vector3 = collider.frame_transform.affine_inverse() * at
+		var drum: Variant = collider.winch_point_near(point, WINCH_SNAP)
+		return [str(collider.get_path()), drum if drum != null else point]
+	if collider != null:
+		return ["miss"]
+	return []
 
 
 ## What the host knows about a rope end, for pulling: where it is, how fast it
@@ -378,6 +544,7 @@ func _node(path: String) -> Node:
 
 func _process(_delta: float) -> void:
 	_mesh.clear_surfaces()
+	_update_loops()
 	if ropes.is_empty():
 		return
 	var camera := get_viewport().get_camera_3d()
@@ -388,7 +555,10 @@ func _process(_delta: float) -> void:
 	for rope: Dictionary in ropes.values():
 		var a := _end_position(rope.a, true)
 		var b := _end_position(rope.b, true)
-		var points := _rope_points(a, b, rope.length)
+		var length: float = rope.length
+		if rope.get("flying", false):
+			length = a.distance_to(b) * 1.03 # Flying out: nearly straight.
+		var points := _rope_points(a, b, length)
 		_lay_on_ground(points)
 		for i in points.size() - 1:
 			var p0 := points[i]
@@ -401,6 +571,45 @@ func _process(_delta: float) -> void:
 				_mesh.surface_set_normal(normal)
 				_mesh.surface_add_vertex(v)
 	_mesh.surface_end()
+
+
+## A ring for every lasso loop in the air.
+func _update_loops() -> void:
+	for id: int in _loops.keys():
+		if not ropes.has(id) or not ropes[id].get("flying", false):
+			_loops[id].queue_free()
+			_loops.erase(id)
+	for id: int in ropes:
+		var rope: Dictionary = ropes[id]
+		if not rope.get("flying", false):
+			continue
+		if not _loops.has(id):
+			var ring := MeshInstance3D.new()
+			var torus := TorusMesh.new()
+			torus.inner_radius = LOOP_RADIUS - 0.06
+			torus.outer_radius = LOOP_RADIUS
+			torus.rings = 20
+			torus.ring_segments = 6
+			ring.mesh = torus
+			ring.material_override = _material
+			ring.top_level = true
+			add_child(ring)
+			_loops[id] = ring
+		var ring: MeshInstance3D = _loops[id]
+		if multiplayer.is_server():
+			ring.global_position = rope.a[1]
+		else: # Smooth it a little between the host's updates, and draw the rope to it.
+			var target: Vector3 = ring.get_meta("target", rope.a[1])
+			ring.global_position = ring.global_position.lerp(target, 0.6) \
+					if ring.global_position.distance_to(target) < 3.0 else target
+			rope.a = ["", ring.global_position]
+		# Tilted towards where it flies (it reads as a loop, not a line), and spinning.
+		var spin: float = ring.get_meta("spin", 0.0) + 0.3
+		ring.set_meta("spin", spin)
+		var along: Vector3 = (ring.global_position - _end_position(rope.b, true))
+		along.y = 0.0
+		var heading := atan2(along.x, along.z) if along.length_squared() > 0.01 else 0.0
+		ring.global_basis = Basis(Vector3.UP, heading) * Basis(Vector3.RIGHT, 1.0) * Basis(Vector3.UP, spin)
 
 
 ## Where a slack rope would hang below the ground (or a vehicle's floor), it
@@ -452,6 +661,8 @@ func _try_tie(peer_id: int, end: Array) -> void:
 	for id: int in ropes:
 		var rope: Dictionary = ropes[id]
 		if rope.holder == peer_id:
+			if rope.get("flying", false):
+				return # Still in the air.
 			if rope.a[0] == path and path != "":
 				return # Both ends on the same thing: pointless.
 			var tied := {a = rope.a, b = end, holder = 0, length = 0.0}
@@ -466,6 +677,22 @@ func _try_tie(peer_id: int, end: Array) -> void:
 	_rpc_set.rpc(_next_id, rope)
 	_rpc_set(_next_id, rope)
 	_next_id += 1
+
+
+func _try_lasso(peer_id: int, from: Vector3, velocity: Vector3) -> void:
+	var player := _player(peer_id)
+	if player == null or holding(peer_id) or ropes.size() >= MAX_ROPES:
+		return
+	if from.distance_to(player.global_position) > 4.0: # Allowing for lag.
+		return
+	velocity = velocity.limit_length(Tools.LASSO_MAX_SPEED + Tools.LASSO_LIFT + 30.0)
+	var rope := {a = ["", from], b = [str(player.get_path()), HAND_POINT], holder = peer_id,
+			length = MAX_LENGTH, flying = true}
+	var id := _next_id
+	_next_id += 1
+	_flights[id] = {position = from, velocity = velocity, age = 0.0}
+	_rpc_set.rpc(id, rope)
+	_rpc_set(id, rope)
 
 
 func _try_cut(peer_id: int, from: Vector3, direction: Vector3) -> void:
@@ -545,8 +772,24 @@ func _rpc_remove(id: int, snapped: bool) -> void:
 @rpc("authority", "call_remote", "unreliable_ordered")
 func _rpc_lengths(ids: PackedInt32Array, lengths: PackedFloat32Array) -> void:
 	for i in mini(ids.size(), lengths.size()):
-		if ropes.has(ids[i]):
-			ropes[ids[i]].length = lengths[i]
+		if not ropes.has(ids[i]):
+			continue
+		var rope: Dictionary = ropes[ids[i]]
+		var change: float = lengths[i] - rope.length
+		rope.length = lengths[i]
+		for end: Array in [rope.a, rope.b]: # Turn the winch drum it's on.
+			var vehicle := _node(end[0]) as Vehicle
+			if vehicle:
+				vehicle.spin_winch(end[1], change)
+
+
+## Where the lasso loops in the air are now (id -> world position).
+@rpc("authority", "call_remote", "unreliable_ordered")
+func _rpc_loops(positions: Dictionary) -> void:
+	for id: int in positions:
+		if ropes.has(id) and ropes[id].get("flying", false):
+			if _loops.has(id):
+				_loops[id].set_meta("target", positions[id])
 
 
 @rpc("authority", "call_remote", "reliable")
@@ -560,6 +803,11 @@ func _rpc_all_ropes(list: Array) -> void:
 @rpc("any_peer", "call_remote", "reliable")
 func _rpc_request_tie(end: Array) -> void:
 	_try_tie(multiplayer.get_remote_sender_id(), end)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_request_lasso(from: Vector3, velocity: Vector3) -> void:
+	_try_lasso(multiplayer.get_remote_sender_id(), from, velocity)
 
 
 @rpc("any_peer", "call_remote", "reliable")

@@ -101,7 +101,8 @@ var sync_frame := ""
 var sync_position := Vector3.ZERO
 ## Facing, relative to the ridden object's facing.
 var sync_yaw := 0.0
-## For animation. Bit 1: on the floor. Bit 2: knocked down (ragdoll).
+## For animation. Bit 1: on the floor. Bit 2: knocked down (ragdoll). Bit 4:
+## swinging a lasso over our head.
 var sync_flags := 1
 var display_name := "":
 	set(value):
@@ -139,6 +140,12 @@ var _tool_shown := Tools.Tool.NONE
 var _wrench_progress := 0.0
 var _wrench_cell := Vector3i.ZERO
 var _grab_cooldown := 0.0
+## Holding the button down with the rope out: how long (s), or -1 if not.
+var _lasso_charge := -1.0
+## The winch we stand at and could crank: [vehicle, cell], or empty.
+var _crank_target: Array = []
+var _crank_prompt: Label3D
+var _swing_angle := 0.0
 ## 0 = calm, 1 = shaking as hard as it gets.
 var _shake := 0.0
 var _driving: Vehicle = null
@@ -378,7 +385,7 @@ func _drive(delta: float) -> void:
 	var throttle := Input.get_axis("move_back", "move_forward")
 	var steer := Input.get_axis("move_left", "move_right")
 	_driving.send_input(throttle, steer, Input.is_action_pressed("jump"),
-			Input.is_action_pressed("boost"), Input.get_axis("winch_out", "winch_in"))
+			Input.is_action_pressed("boost"))
 
 
 ## Are we in a driver seat? The host decides; we just follow what it says.
@@ -425,10 +432,27 @@ func _handle_vehicle_keys() -> void:
 	if manager and not _driving and not nearby and not bin and not crate and not carried \
 			and held_part < 0:
 		loot = manager.nearest(global_position)
+	_crank_target = _winch_in_reach(nearby)
+	if not _crank_target.is_empty():
+		loot = null # E cranks the winch.
+		if nearby:
+			nearby.show_seat_prompt(false)
 	if manager:
 		manager.show_prompts(loot)
+	_update_crank_prompt()
 
-	if Input.is_action_just_pressed("interact"):
+	if not _crank_target.is_empty():
+		var direction := 0
+		if Input.is_action_pressed("interact"):
+			direction = 1
+		elif Input.is_action_pressed("rotate_part"):
+			direction = -1
+		if direction != 0:
+			_crank_target[0].send_crank(_crank_target[1], direction)
+			# Face the winch while we crank it.
+			var to_winch: Vector3 = _crank_target[0].winch_drum_position(_crank_target[1]) - global_position
+			model.rotation.y = atan2(-to_winch.x, -to_winch.z)
+	elif Input.is_action_just_pressed("interact"):
 		if _driving:
 			_driving.request_exit()
 		elif carried:
@@ -453,6 +477,39 @@ func _handle_vehicle_keys() -> void:
 		var level := get_tree().get_first_node_in_group("levels") as Level
 		if level:
 			level.request_regroup()
+
+
+## The winch we stand at, if we could crank it: [vehicle, cell], or empty.
+## Only with empty hands, and not if we're clearly closer to the driver seat.
+func _winch_in_reach(seat_vehicle: Vehicle) -> Array:
+	if _driving or _knocked_down or held_part >= 0 or _carried_loot():
+		return []
+	var chest := global_position + Vector3.UP
+	for vehicle: Vehicle in get_tree().get_nodes_in_group("vehicles"):
+		var cell: Variant = vehicle.winch_near(chest)
+		if cell == null:
+			continue
+		if seat_vehicle and seat_vehicle.seat_transform().origin.distance_to(global_position) + 0.5 \
+				< vehicle.winch_drum_position(cell).distance_to(chest):
+			continue # Clearly closer to the seat: E takes the seat.
+		return [vehicle, cell]
+	return []
+
+
+func _update_crank_prompt() -> void:
+	if _crank_prompt == null:
+		_crank_prompt = Label3D.new()
+		_crank_prompt.text = "WINCH\n[Hold E] reel in   [Hold Q] let out"
+		_crank_prompt.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		_crank_prompt.no_depth_test = true
+		_crank_prompt.font_size = 36
+		_crank_prompt.outline_size = 10
+		_crank_prompt.modulate = Color(1, 0.95, 0.6)
+		_crank_prompt.top_level = true
+		add_child(_crank_prompt)
+	_crank_prompt.visible = not _crank_target.is_empty()
+	if _crank_prompt.visible:
+		_crank_prompt.global_position = _crank_target[0].winch_drum_position(_crank_target[1]) + Vector3.UP * 0.8
 
 
 func _loot_manager() -> LootManager:
@@ -766,7 +823,8 @@ func _vehicle_of(collider: Object) -> Vehicle:
 
 
 func _write_sync_state() -> void:
-	sync_flags = (1 if is_on_floor() or _driving else 0) | (2 if _knocked_down else 0)
+	sync_flags = (1 if is_on_floor() or _driving else 0) | (2 if _knocked_down else 0) \
+			| (4 if _lasso_charge >= Tools.LASSO_TAP_TIME else 0)
 	if is_instance_valid(_riding) and _riding.is_inside_tree():
 		# frame_transform is where the vehicle is THIS tick. (A physics body's
 		# global_transform still says where it was at the end of the last tick.)
@@ -823,6 +881,17 @@ func _animate(delta: float) -> void:
 		if shown_tool != Tools.Tool.NONE:
 			_tool_holder.add_child(Tools.build_look(shown_tool))
 	_tool_holder.visible = not knocked
+	# Swinging a lasso: the coil goes round and round over our head.
+	var swinging := sync_flags & 4 != 0 and shown_tool == Tools.Tool.ROPE and not knocked
+	if swinging:
+		var faster := 1.0 + (lasso_power() if is_multiplayer_authority() else 0.5)
+		_swing_angle = wrapf(_swing_angle + delta * 9.0 * faster, 0.0, TAU)
+	if not _tool_holder.top_level:
+		if swinging:
+			_tool_holder.transform = Transform3D(Basis(Vector3.UP, _swing_angle) * Basis(Vector3.RIGHT, PI * 0.5),
+					Vector3(0, 2.3, 0) + Vector3(cos(_swing_angle), 0, sin(_swing_angle)) * 0.45)
+		elif _tool_holder.position != TOOL_IN_HAND:
+			_tool_holder.transform = Transform3D(Basis(), TOOL_IN_HAND)
 
 
 func _is_driver() -> bool:
@@ -911,8 +980,12 @@ func _place_held_part(blend: float) -> void:
 	if in_view:
 		var swing := Basis(Vector3.RIGHT, -0.6) if _wrench_progress > 0.0 \
 				and int(_wrench_progress * 8.0) % 2 == 0 else Basis()
+		var at := FIRST_PERSON_TOOL
+		if _lasso_charge >= Tools.LASSO_TAP_TIME: # Swinging the lasso round, up in view.
+			at = Vector3(cos(_swing_angle) * 0.35, 0.3, -0.9 + sin(_swing_angle) * 0.25)
+			swing = Basis(Vector3.RIGHT, PI * 0.5)
 		_tool_holder.global_transform = camera.global_transform \
-				* Transform3D(Basis.from_euler(Vector3(0.1, 0.25, 0.0)) * swing, FIRST_PERSON_TOOL)
+				* Transform3D(Basis.from_euler(Vector3(0.1, 0.25, 0.0)) * swing, at)
 
 
 ## A small dot in the middle of the screen, only in first person (aiming at a
@@ -951,7 +1024,10 @@ func _build_aim_dot() -> void:
 ## The tool we can use right now (none while our hands are full or we drive).
 func _active_tool() -> int:
 	if held_part >= 0 or _driving or _knocked_down or _carried_loot():
+		_lasso_charge = -1.0
 		return Tools.Tool.NONE
+	if tool != Tools.Tool.ROPE:
+		_lasso_charge = -1.0
 	return tool
 
 
@@ -963,12 +1039,28 @@ func _use_tool(active: int, clicked: bool, right_clicked: bool) -> void:
 			var ropes := Ropes.find(get_tree())
 			if ropes == null:
 				return
-			if clicked:
-				var end := _rope_end_at_aim()
+			var holding := ropes.holding(name.to_int())
+			if right_clicked:
+				if _lasso_charge >= 0.0:
+					_lasso_charge = -1.0 # Never mind.
+				else:
+					ropes.request_cut(camera.global_position, -camera.global_basis.z)
+			elif clicked and holding:
+				var end := _rope_end_at_aim() # Tie the end we hold.
 				if not end.is_empty():
 					ropes.request_tie(end)
-			elif right_clicked:
-				ropes.request_cut(camera.global_position, -camera.global_basis.z)
+			elif clicked:
+				_lasso_charge = 0.0
+			elif _lasso_charge >= 0.0:
+				if Input.is_action_pressed("place_part"):
+					_lasso_charge += delta # Swinging it round.
+				elif _lasso_charge < Tools.LASSO_TAP_TIME:
+					_lasso_charge = -1.0 # A click: tie it to what we aim at.
+					var end := _rope_end_at_aim()
+					if not end.is_empty():
+						ropes.request_tie(end)
+				else:
+					_throw_lasso(ropes)
 		Tools.Tool.WRENCH:
 			var working := Input.is_action_pressed("place_part") and _mouse_ready() \
 					and not _ignore_next_click and _aim_vehicle != null \
@@ -993,6 +1085,24 @@ func _use_tool(active: int, clicked: bool, right_clicked: bool) -> void:
 					loot.request_yank()
 					_grab_cooldown = Tools.GRAB_COOLDOWN
 					Effects.puff(loot.global_position, Color(1, 0.9, 0.6), 0.4)
+
+
+## Let go of the lasso we swing: it flies where we look, further the longer we swung it.
+func _throw_lasso(ropes: Ropes) -> void:
+	var power := clampf((_lasso_charge - Tools.LASSO_TAP_TIME) / Tools.LASSO_CHARGE_TIME, 0.0, 1.0)
+	_lasso_charge = -1.0
+	var aim := -camera.global_basis.z
+	var speed := lerpf(Tools.LASSO_MIN_SPEED, Tools.LASSO_MAX_SPEED, power)
+	var world_velocity := velocity + (_ride_velocity if _riding else Vector3.ZERO)
+	var from := global_position + Vector3.UP * 2.0 + aim * 0.5
+	ropes.request_lasso(from, aim * speed + Vector3.UP * Tools.LASSO_LIFT + world_velocity)
+
+
+## How far along the swing is (0 to 1), for the charge bar.
+func lasso_power() -> float:
+	if _lasso_charge < Tools.LASSO_TAP_TIME:
+		return 0.0
+	return clampf((_lasso_charge - Tools.LASSO_TAP_TIME) / Tools.LASSO_CHARGE_TIME, 0.0, 1.0)
 
 
 ## What the middle of the screen points at, up to `reach` from us: the ray hit
@@ -1089,6 +1199,10 @@ func _update_tool_label() -> void:
 	var text: String = Tools.NAMES[tool].to_upper() + ":  "
 	if active == Tools.Tool.NONE:
 		text += "(hands full)"
+	elif tool == Tools.Tool.ROPE and _lasso_charge >= Tools.LASSO_TAP_TIME:
+		var bars := int(lasso_power() * 10.0)
+		text += "Swinging... [%s%s]  Let go to throw  |  Right-click: never mind" \
+				% ["|".repeat(bars), ".".repeat(10 - bars)]
 	elif tool == Tools.Tool.ROPE and ropes and ropes.holding(name.to_int()):
 		text += Tools.HOLDING_ROPE_HINT
 	elif tool == Tools.Tool.WRENCH and _wrench_progress > 0.0:

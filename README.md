@@ -147,7 +147,7 @@ Your Godot .NET build opens this project fine; GDScript works in both builds.
 - Everyone carries three hand tools: **1** Rope, **2** Wrench, **3** Grabber (the same key again puts it away). The
   tool shows in your hand, and a line at the bottom of the screen says how to use it. Holding a part or loot? The tool
   waits until your hands are free.
-- **Rope:** click something to tie a rope to it, then walk off holding the other end: you can drag loot along by hand.
+- **Rope:** click something to tie a rope to it (or throw the lasso, below), then walk off holding the other end: you can drag light loot along by hand.
   Click something else to tie your end there. Ropes tie to the vehicle, loot, players and anything solid in the world
   (ground, ramps, crates). **Right-click** a rope to untie it, or let go of the end you hold.
   - A rope is slack up to its length (up to 15 m) and pulls when stretched. Tow loot behind the vehicle, tie a
@@ -161,20 +161,29 @@ Your Godot .NET build opens this project fine; GDScript works in both builds.
 - How it works: the host moves the vehicle and loot, so it pulls those; each player pulls their own character
   (scripts/ropes.gd explains it). The host decides which ropes exist and when one snaps.
 
-**Heavy loot and the winch**
-- Two new kinds of loot are too heavy to lift: the **Treasure Chest** ($150, 110 kg) and the **Golden Bean** statue
+**Heavy loot, the lasso and the winch**
+- Two kinds of loot are too heavy to lift: the **Treasure Chest** ($150, 110 kg) and the **Golden Bean** statue
   ($250, 170 kg). Walking up to one says so. Meadow Run has one of each, a bit off the road (the chest before
   checkpoint 1, the statue before the bridge). The test route has both in the garage, for trying things out.
-- Tie a rope from heavy loot straight to the vehicle and it counts as on board while it's towed close behind (within
-  the rope's length plus 3 m). So you can tow it to the finish, if the rope survives the jumps.
-- **Winch** ($90, new bin in the garage): a part with a drum of rope. A rope tied to the vehicle near a winch goes
-  onto its drum. While driving, hold **Q** to reel in and **X** to let out (1.6 m/s, down to 1 m).
-  - Put a Ramp behind the bed (sloping up towards it) and a winch on the bed, tie the chest to the winch, hold Q (and
-    Space for the handbrake): it gets dragged up the ramp onto the bed. Then it's real cargo.
-  - The winch rope is a steel cable: it takes twice the pull of a plain rope before it snaps. A winch that's stuck
-    (the load is caught on something) stops reeling in instead of snapping its rope.
-  - Every rope on every winch of the vehicle reels at once.
-- The cargo grip lets go of loot a rope is pulling, so the winch can pull it along the bed.
+- **Lasso:** with the Rope out (**1**), hold the left button to swing it over your head and let go to throw it. The
+  longer you swing, the further it flies (a bar at the bottom of the screen shows how far). It catches the first
+  loot, player or vehicle it touches, and you hold the other end. It misses if it hits the ground or anything
+  else; then the rope comes back. **Right-click** while swinging: never mind. A quick click still ties the rope to
+  what you aim at, right there.
+- The rope in your hand pays out as you walk off (up to 15 m), then pulls. **Light loot** you just drag along.
+  **Heavy loot** doesn't budge for one player: the rope holds you back. Two or more players pulling ropes on it at
+  once drag it, slowly.
+- **Winch** ($90, a bin in the garage): a part with a drum of rope. Walk the rope you hold to the vehicle and click
+  near the winch to fasten it to the drum. Then stand at the winch: **hold E** to reel in, **hold Q** to let out
+  (1.6 m/s, down to 1 m). Someone has to stand there and crank it: the driver can't.
+  - Put a Ramp behind the bed (sloping up towards it) and a winch on the bed in line with it, fasten the chest's
+    rope to the winch and crank: the chest gets dragged up the ramp onto the bed. Then it's real cargo.
+  - The winch rope is a steel cable: it takes twice the pull of a plain rope before it snaps. On a load that's stuck
+    (say, caught on the side of the bed) the winch stalls, and pulled harder still its brake slips and lets out a
+    little: let out, line the load up with the ramp and try again.
+- Loot tied by a rope straight to the vehicle counts as on board while it's towed close behind (within the rope's
+  length plus 3 m). So you can also tow a chest to the finish, if the rope survives the jumps.
+- The cargo grip lets go of loot a rope is pulling, so a rope can pull it along the bed.
 
 ## Controls
 
@@ -182,17 +191,16 @@ Your Godot .NET build opens this project fine; GDScript works in both builds.
 |---|---|
 | WASD | Move, or drive when in the driver seat (physical keys, so it works on any keyboard layout) |
 | Space | Jump, or handbrake when driving |
-| E | Take the driver seat (stand near it) or get out; grab a part from a bin (or buy a locked one); take a part from a crate or use a toolbox; pick up loot, or put it down in front of you |
+| E | At a winch: hold to reel in. Otherwise: take the driver seat (stand near it) or get out; grab a part from a bin (or buy a locked one); take a part from a crate or use a toolbox; pick up loot, or put it down in front of you |
 | R | Flip the vehicle back onto its wheels |
 | T | Regroup: the vehicle and the crew go back to the last checkpoint |
 | V | Switch between first person and over-the-shoulder view |
 | 1 / 2 / 3 | Take out the Rope, Wrench or Grabber (again: put it away) |
 | Tab | Show or hide the results after finishing a level |
-| Left mouse | Place the part you're holding, throw the loot you're carrying, or use your tool |
+| Left mouse | Place the part you're holding, throw the loot you're carrying, or use your tool (Rope: click to tie, hold and let go to throw the lasso) |
 | Right mouse | Take a part off the vehicle, put away the part you're holding, or untie a rope |
-| Q | Rotate the part you're holding, or pick which part to take from a spare-part crate |
+| Q | Rotate the part you're holding, or pick which part to take from a spare-part crate. At a winch: hold to let out |
 | Shift | Fire the boosters (when driving) |
-| Q / X | Reel the winch in / let it out (when driving, with a Winch on the vehicle) |
 | Mouse | Look |
 | Esc | Free the mouse. Click to capture it again |
 

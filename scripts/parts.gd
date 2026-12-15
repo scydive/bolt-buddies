@@ -294,13 +294,16 @@ static func _build_winch(result: Dictionary, missing: int, cell: Vector3i,
 		plate.position = Vector3(x, -0.12, 0)
 		look.add_child(plate)
 	var drum := _mesh(_cylinder_mesh(0.14, 0.68), Color(0.35, 0.35, 0.38))
+	drum.name = "Drum" # Turns while the winch reels (Vehicle.spin_winch()).
 	drum.rotation_degrees = Vector3(0, 0, 90)
 	drum.position = Vector3(0, -0.1, 0)
 	look.add_child(drum)
+	# The rope wound on it, with a stripe so you can see it turn.
 	var coil := _mesh(_cylinder_mesh(0.2, 0.5), Tools.ROPE_COLOR)
-	coil.rotation_degrees = Vector3(0, 0, 90)
-	coil.position = drum.position
-	look.add_child(coil)
+	drum.add_child(coil)
+	var stripe := _mesh(_box_mesh(Vector3(0.03, 0.52, 0.06)), Tools.ROPE_COLOR.darkened(0.4))
+	stripe.position = Vector3(0, 0, 0.19)
+	drum.add_child(stripe)
 	var crank := _mesh(_box_mesh(Vector3(0.06, 0.3, 0.06)), color.darkened(0.3))
 	crank.position = Vector3(0.45, -0.18, 0)
 	look.add_child(crank)
