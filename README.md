@@ -248,7 +248,7 @@ Your Godot .NET build opens this project fine; GDScript works in both builds.
 | Q | Rotate the part you're holding, or pick which part to take from a spare-part crate. At a winch: hold to let out |
 | Shift | Fire the boosters (when driving) |
 | Mouse | Look |
-| Esc | Free the mouse. Click to capture it again |
+| Esc | Pause menu: settings (mouse, view, sound, window), invite friends, leave. The game keeps running for the others |
 
 ## Test multiplayer on one PC
 
@@ -307,6 +307,8 @@ autoload/network.gd      Host/join, player join/leave events, shared clock (auto
 autoload/steam_link.gd   Steam: sign-in, lobbies, invites, sending through Steam (autoload "SteamLink")
 scripts/net/link_peer.gd The network peer that carries the game over Steam (or the UDP test link)
 scripts/net/udp_link.gd  Local stand-in for Steam, for testing on one PC
+autoload/settings.gd     This player's options (mouse, view, sound, window), saved to disk (autoload "Settings")
+scripts/pause_menu.gd    The Esc menu: settings, invite friends, leave, quit
 autoload/progress.gd     The crew's bank and unlocked parts, saved to disk (autoload "Progress")
 scenes/main.tscn         Test world, menu, player spawning
 scenes/player.tscn       Player character + MultiplayerSynchronizer

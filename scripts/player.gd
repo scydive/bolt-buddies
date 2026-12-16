@@ -34,8 +34,7 @@ const CAMERA_HEIGHT := 1.5
 const CAMERA_SHOULDER := 0.8
 ## How hard we throw loot (m/s), on top of how fast we're going.
 const THROW_SPEED := 8.0
-## The camera widens its view at speed, up to this much extra (degrees).
-const BASE_FOV := 70.0
+## The camera widens its view at speed (from Settings.fov), up to this much extra (degrees).
 const SPEED_FOV := 12.0
 ## Speeds (m/s) between which the view widens.
 const SPEED_FOV_FROM := 8.0
@@ -297,9 +296,9 @@ func _unhandled_input(event: InputEvent) -> void:
 	if not is_multiplayer_authority():
 		return
 
-	if event.is_action_pressed("ui_cancel"):
-		_capture_mouse(false)
-	elif event is InputEventMouseButton and event.pressed:
+	if Settings.menu_open:
+		return
+	if event is InputEventMouseButton and event.pressed:
 		if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 			_ignore_next_click = true
 		_capture_mouse(true)
@@ -311,10 +310,12 @@ func _unhandled_input(event: InputEvent) -> void:
 		tool = Tools.Tool.NONE if tool == picked else picked # The same key again puts it away.
 		_wrench_progress = 0.0
 	elif event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-		_camera_yaw -= event.relative.x * MOUSE_SENSITIVITY
+		var speed := MOUSE_SENSITIVITY * Settings.mouse_sensitivity
+		var vertical: float = -event.relative.y if Settings.invert_y else event.relative.y
+		_camera_yaw -= event.relative.x * speed
 		var low := FIRST_PERSON_MIN_PITCH if first_person else MIN_PITCH
 		var high := FIRST_PERSON_MAX_PITCH if first_person else MAX_PITCH
-		_camera_pitch = clampf(_camera_pitch - event.relative.y * MOUSE_SENSITIVITY, low, high)
+		_camera_pitch = clampf(_camera_pitch - vertical * speed, low, high)
 
 
 func _physics_process(delta: float) -> void:
@@ -346,12 +347,13 @@ func _walk(delta: float) -> void:
 	if not is_on_floor():
 		velocity.y -= gravity * delta
 
-	if Input.is_action_just_pressed("jump") and is_on_floor() and not _knocked_down:
+	if Input.is_action_just_pressed("jump") and is_on_floor() and not _knocked_down \
+			and not Settings.menu_open:
 		velocity.y = JUMP_VELOCITY
 
 	# Movement is relative to where the camera looks.
 	var input := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
-	if _knocked_down:
+	if _knocked_down or Settings.menu_open:
 		input = Vector2.ZERO
 	var direction := Basis(Vector3.UP, _camera_yaw) * Vector3(input.x, 0.0, input.y)
 	var target := direction * WALK_SPEED
@@ -391,6 +393,9 @@ func _drive(delta: float) -> void:
 	velocity = Vector3.ZERO
 	model.rotation.y = _yaw_of(_driving.frame_transform) + PI
 
+	if Settings.menu_open:
+		_driving.send_input(0.0, 0.0, false, false) # Coast while in the menu.
+		return
 	var throttle := Input.get_axis("move_back", "move_forward")
 	var steer := Input.get_axis("move_left", "move_right")
 	_driving.send_input(throttle, steer, Input.is_action_pressed("jump"),
@@ -499,7 +504,7 @@ func _handle_vehicle_keys() -> void:
 		crate = _nearest_part_crate()
 	for part_crate: PartCrate in get_tree().get_nodes_in_group("part_crates"):
 		part_crate.show_prompt(part_crate == crate)
-	if crate and Input.is_action_just_pressed("rotate_part"):
+	if crate and Input.is_action_just_pressed("rotate_part") and not Settings.menu_open:
 		crate.next_choice()
 	var manager := _loot_manager()
 	var loot: Loot = null
@@ -515,6 +520,8 @@ func _handle_vehicle_keys() -> void:
 	if manager:
 		manager.show_prompts(loot)
 	_update_crank_prompt(coupler)
+	if Settings.menu_open:
+		return # Prompts still show; keys do nothing.
 
 	if not _crank_target.is_empty():
 		var direction := 0
@@ -740,7 +747,7 @@ func _handle_building() -> void:
 		_use_tool(active_tool, clicked, right_clicked)
 		return # The tool takes the clicks.
 
-	if held_part >= 0 and Input.is_action_just_pressed("rotate_part"):
+	if held_part >= 0 and Input.is_action_just_pressed("rotate_part") and not Settings.menu_open:
 		_held_rotation = (_held_rotation + 1) % 4
 
 	if clicked and held_part >= 0 and _aim_vehicle and _aim_vehicle.can_place(_aim_place_cell):
@@ -783,6 +790,8 @@ func _update_build_aim() -> void:
 ## Real windows need the mouse captured before clicks count. (Headless test
 ## runs have no mouse at all.)
 func _mouse_ready() -> bool:
+	if Settings.menu_open:
+		return false
 	return Input.mouse_mode == Input.MOUSE_MODE_CAPTURED or DisplayServer.get_name() == "headless"
 
 
@@ -1051,7 +1060,7 @@ func _update_camera() -> void:
 	# Speed: widen the view a little when going fast.
 	var speed := _riding.frame_velocity.length() if _riding else velocity.length()
 	var fast := clampf(inverse_lerp(SPEED_FOV_FROM, SPEED_FOV_TO, speed), 0.0, 1.0)
-	camera.fov = lerpf(camera.fov, BASE_FOV + SPEED_FOV * fast, 1.0 - exp(-3.0 * delta))
+	camera.fov = lerpf(camera.fov, Settings.fov + SPEED_FOV * fast, 1.0 - exp(-3.0 * delta))
 
 
 ## In first person right now? Not while knocked down: then the camera pulls

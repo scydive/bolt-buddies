@@ -46,6 +46,7 @@ var _banner_left := 0.0
 ## Keeps the UDP test link alive while it's in use.
 var _test_link: UdpLink
 var _results: ResultsScreen
+var _pause: PauseMenu
 
 
 func _ready() -> void:
@@ -79,6 +80,13 @@ func _ready() -> void:
 	_results.drive_again_pressed.connect(func() -> void:
 		if _level():
 			_level().restart())
+	_pause = PauseMenu.new()
+	$UI.add_child(_pause) # On top of everything.
+	_pause.leave_pressed.connect(_leave_game)
+	_pause.closed.connect(func() -> void:
+		if _results.visible:
+			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE) # Still clicking buttons there.
+	Settings.menu_open = false
 	_results.next_level_pressed.connect(func() -> void: _go_to_level(_next_level_index()))
 	_handle_command_line()
 	# Started by Steam to join a friend, or accepted an invite mid-game.
@@ -184,6 +192,13 @@ func _on_connection_lost(reason: String) -> void:
 	get_tree().reload_current_scene()
 
 
+func _leave_game() -> void:
+	Network.leave_game()
+	Settings.menu_open = false
+	Network.last_message = "You left the game."
+	get_tree().reload_current_scene()
+
+
 func _enter_game() -> void:
 	menu.hide()
 	hud_label.show()
@@ -191,6 +206,11 @@ func _enter_game() -> void:
 
 
 func _input(event: InputEvent) -> void:
+	# Esc: the pause menu (it closes itself on the next Esc).
+	if event.is_action_pressed("ui_cancel") and not menu.visible and not _pause.visible:
+		_pause.open()
+		get_viewport().set_input_as_handled()
+		return
 	if event is InputEventKey and event.pressed and not event.echo \
 			and event.physical_keycode == KEY_F1 and Network.is_steam_game():
 		SteamLink.invite_friends()
