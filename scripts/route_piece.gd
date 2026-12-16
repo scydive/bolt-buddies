@@ -20,8 +20,15 @@ extends Node3D
 ##   LOGS    `count` logs across the road over `length` metres.
 ##   ROCKS   A rock garden: `count` boulders on the road over `length` metres.
 ##   BRIDGE  A gorge with a river, `length` long, and a narrow plank bridge.
+##   SAND    Soft sand over the road for `length` metres: it drags at the
+##           wheels (see Vehicle), so you crawl through, or boost.
+##   BUMPS   Washboard: `count` low humps across the road over `length` metres.
+##   LEDGE   The road runs along a cliff edge for `length` metres: the ground
+##           past the road's edge drops away on one side (`ledge_side`).
+##   MESA    A rock tower `mesa_height` tall beside the road, for loot to sit on.
 
-enum Kind { MARKER, GAP, LOGS, ROCKS, BRIDGE }
+## New kinds go at the end: the numbers are saved in the level scenes.
+enum Kind { MARKER, GAP, LOGS, ROCKS, BRIDGE, SAND, BUMPS, LEDGE, MESA }
 
 @export var kind := Kind.MARKER:
 	set(value):
@@ -74,6 +81,20 @@ enum Kind { MARKER, GAP, LOGS, ROCKS, BRIDGE }
 	set(value):
 		bridge_width = value
 		_refresh()
+## LEDGE: which side drops away (1 right, -1 left).
+@export var ledge_side := 1:
+	set(value):
+		ledge_side = value
+		_refresh()
+## MESA: how wide and tall the rock tower is (m).
+@export var mesa_radius := 4.0:
+	set(value):
+		mesa_radius = value
+		_refresh()
+@export var mesa_height := 6.0:
+	set(value):
+		mesa_height = value
+		_refresh()
 ## ROCKS: different numbers put the rocks in different places.
 @export var rock_seed := 1:
 	set(value):
@@ -88,6 +109,19 @@ const RAMP_WIDTH := 14.0
 const CANYON_FLOOR := -40.0
 const WATER_HEIGHT := -14.0
 const ROAD_WIDTH := 16.0
+## SAND: how much it holds vehicles back: a pull against their sideways-flat
+## velocity of this times their mass (N per m/s per kg). With the engine alone
+## you crawl through at a walking pace; a booster still gets you going.
+const SAND_DRAG := 1.6
+## How far past the road's middle the sand reaches (m).
+const SAND_HALF_WIDTH := 10.0
+## BUMPS: each hump is a buried log this round (m), sticking up this much.
+const BUMP_RADIUS := 3.0
+const BUMP_HEIGHT := 0.3
+## LEDGE: the drop starts this far past the road's edge (m).
+const LEDGE_MARGIN := 1.0
+## LEDGE: over how many metres along the road the drop deepens at each end.
+const LEDGE_END_SLOPE := 25.0
 const BUILT := "_Built"
 
 
@@ -97,6 +131,8 @@ func _enter_tree() -> void:
 
 func _ready() -> void:
 	_build()
+	if kind == Kind.SAND:
+		add_to_group("soft_ground")
 
 
 ## Put it where it belongs on the route.
@@ -137,7 +173,7 @@ static func route_frame(route: Path3D, at: float) -> Transform3D:
 
 ## Does this piece dig into the ground?
 func carves() -> bool:
-	return kind == Kind.GAP or kind == Kind.BRIDGE
+	return kind == Kind.GAP or kind == Kind.BRIDGE or kind == Kind.LEDGE
 
 
 ## The ground's height at a point `along` the route and `lateral` to the side,
@@ -146,6 +182,12 @@ func carve(along: float, lateral: float, h: float, road: float) -> float:
 	var wall := 1.5 # How far the walls lean (m), so they aren't sheer.
 	var into := minf(along - distance, distance + length - along) # >0 inside.
 	var across := canyon_width * 0.5 - absf(lateral)
+	if kind == Kind.LEDGE:
+		# Only past the road's edge on one side, out to canyon_width. The ends
+		# slope down gently along the road instead of being a sheer wall.
+		var out := lateral * signf(ledge_side) - (ROAD_WIDTH * 0.5 + LEDGE_MARGIN)
+		across = minf(out, canyon_width - out)
+		into = into * wall / LEDGE_END_SLOPE
 	var depth := clampf(minf(into, across) / wall, 0.0, 1.0)
 	if depth <= 0.0:
 		return h
@@ -177,6 +219,14 @@ func _build() -> void:
 		Kind.BRIDGE:
 			_build_bridge(holder)
 			_build_water(holder)
+		Kind.SAND:
+			_build_sand(holder)
+		Kind.BUMPS:
+			_build_bumps(holder)
+		Kind.LEDGE:
+			_build_ledge(holder)
+		Kind.MESA:
+			_build_mesa(holder)
 
 
 func _refresh() -> void:
@@ -224,7 +274,7 @@ func _build_ramp(holder: Node3D) -> void:
 		body.add_child(stripe)
 
 
-func _build_water(holder: Node3D) -> void:
+func _build_water(holder: Node3D, offset := Vector3.ZERO) -> void:
 	var water := MeshInstance3D.new()
 	var mesh := PlaneMesh.new()
 	mesh.size = Vector2(canyon_width, length + 4.0)
@@ -232,7 +282,7 @@ func _build_water(holder: Node3D) -> void:
 	var material := _material(Color(0.2, 0.45, 0.85), 0.15)
 	water.material_override = material
 	# At WATER_HEIGHT in the level, whatever height the road is here.
-	water.position = Vector3(0, WATER_HEIGHT - _level_height(), -length * 0.5)
+	water.position = offset + Vector3(0, WATER_HEIGHT - _level_height(), -length * 0.5)
 	holder.add_child(water)
 
 
@@ -361,6 +411,176 @@ func _build_bridge(holder: Node3D) -> void:
 		flag.material_override = _material(Color(0.95, 0.85, 0.2), 0.6)
 		flag.position = Vector3(x, 0.8, (span - length) * 0.5 + 1.0)
 		holder.add_child(flag)
+
+
+# --- Soft sand --------------------------------------------------------------------
+
+## How deep in this sand a world position is: 1 well inside, 0 outside (it
+## fades out over the last few metres, so it doesn't grab all at once).
+func sand_at(world_position: Vector3) -> float:
+	var route := _route()
+	if route == null:
+		return 0.0
+	var local := route.global_transform.affine_inverse() * world_position
+	var along := route.curve.get_closest_offset(local)
+	var into := minf(along - distance, distance + length - along)
+	if into <= 0.0:
+		return 0.0
+	var middle := route.curve.sample_baked(along)
+	var off := Vector2(local.x - middle.x, local.z - middle.z).length()
+	if off > SAND_HALF_WIDTH or absf(local.y - middle.y) > 3.0:
+		return 0.0
+	return clampf(into / 4.0, 0.0, 1.0) * clampf((SAND_HALF_WIDTH - off) / 2.0, 0.0, 1.0)
+
+
+## A sand-coloured skin over the road that follows it (and the ground under it),
+## with ripples. Only looks: the road under it is still what you drive on.
+func _build_sand(holder: Node3D) -> void:
+	var level := _level()
+	var route := _route()
+	if level == null or route == null:
+		return
+	var terrain := level.get_node_or_null("Terrain") as RouteTerrain
+	var to_us := global_transform.affine_inverse()
+	var vertices := PackedVector3Array()
+	var colors := PackedColorArray()
+	var indices := PackedInt32Array()
+	var across := 9
+	var rows := int(length / 1.5) + 1
+	var sand := Color(0.93, 0.8, 0.56)
+	var ripple := Color(0.82, 0.66, 0.44)
+	for row in rows:
+		var at := distance + length * row / float(rows - 1)
+		var frame := route_frame(route, at)
+		for col in across:
+			var lateral := lerpf(-SAND_HALF_WIDTH, SAND_HALF_WIDTH, col / float(across - 1))
+			var spot := frame * Vector3(lateral, 0, 0)
+			if terrain:
+				spot.y = terrain.height_at(spot)
+			spot.y += 0.04
+			vertices.append(to_us * spot)
+			# Ripples across the road, and a soft edge where it meets the dirt.
+			var wave := 0.5 + 0.5 * sin(at * 1.3 + lateral * 0.25)
+			var color := sand.lerp(ripple, wave * 0.6)
+			var edge := minf(absf(lateral) - SAND_HALF_WIDTH, 0.0)
+			color.a = clampf(-edge / 2.5, 0.0, 1.0) * clampf(minf(at - distance, distance + length - at) / 3.0, 0.0, 1.0)
+			colors.append(color)
+	for row in rows - 1:
+		for col in across - 1:
+			var a := row * across + col
+			indices.append_array([a, a + across, a + 1, a + 1, a + across, a + across + 1])
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = vertices
+	arrays[Mesh.ARRAY_COLOR] = colors
+	arrays[Mesh.ARRAY_INDEX] = indices
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	var instance := MeshInstance3D.new()
+	instance.mesh = mesh
+	var material := StandardMaterial3D.new()
+	material.vertex_color_use_as_albedo = true
+	material.vertex_color_is_srgb = true
+	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_DEPTH_PRE_PASS
+	material.roughness = 1.0
+	instance.material_override = material
+	instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	holder.add_child(instance)
+
+
+# --- Washboard, ledges and mesas ----------------------------------------------------
+
+## Humps across the road, each at the road's height where it is (so they follow
+## hills), round enough that wheels roll over them.
+func _build_bumps(holder: Node3D) -> void:
+	var route := _route()
+	if route == null:
+		return
+	var to_us := global_transform.affine_inverse()
+	var material := _material(Color(0.6, 0.45, 0.3), 0.95)
+	var body := StaticBody3D.new()
+	holder.add_child(body)
+	for i in count:
+		var at := distance + length * (i + 0.5) / count
+		var frame := to_us * route_frame(route, at)
+		var shape := CylinderShape3D.new()
+		shape.radius = BUMP_RADIUS
+		shape.height = ROAD_WIDTH + 4.0
+		var collision := CollisionShape3D.new()
+		collision.shape = shape
+		var lying := Basis(Vector3(0, 0, 1), PI * 0.5)
+		collision.transform = frame * Transform3D(lying, Vector3(0, BUMP_HEIGHT - BUMP_RADIUS, 0))
+		body.add_child(collision)
+		var mesh := CylinderMesh.new()
+		mesh.top_radius = BUMP_RADIUS
+		mesh.bottom_radius = BUMP_RADIUS
+		mesh.height = ROAD_WIDTH + 4.0
+		mesh.radial_segments = 48
+		var instance := MeshInstance3D.new()
+		instance.mesh = mesh
+		instance.material_override = material
+		instance.transform = collision.transform
+		body.add_child(instance)
+
+
+## Little striped posts along the cliff edge (just looks: they don't stop you).
+func _build_ledge(holder: Node3D) -> void:
+	var route := _route()
+	if route == null:
+		return
+	var to_us := global_transform.affine_inverse()
+	var yellow := _material(Color(0.95, 0.8, 0.2), 0.6)
+	var dark := _material(Color(0.15, 0.15, 0.17), 0.6)
+	var post_mesh := BoxMesh.new()
+	post_mesh.size = Vector3(0.18, 0.5, 0.18)
+	var steps := int(length / 8.0)
+	for i in steps + 1:
+		var frame := to_us * route_frame(route, distance + 2.0 + (length - 4.0) * i / maxf(steps, 1))
+		var x := signf(ledge_side) * (ROAD_WIDTH * 0.5 + 0.4)
+		for part in 2:
+			var post := MeshInstance3D.new()
+			post.mesh = post_mesh
+			post.material_override = yellow if part == 0 else dark
+			post.transform = frame * Transform3D(Basis(), Vector3(x, 0.25 + part * 0.5, 0))
+			holder.add_child(post)
+	_build_water(holder, Vector3(signf(ledge_side) * canyon_width * 0.5, 0, 0))
+
+
+## A tower of layered red rock, sunk into the ground a bit, flat on top.
+func _build_mesa(holder: Node3D) -> void:
+	var body := StaticBody3D.new()
+	holder.add_child(body)
+	var sunk := 2.0
+	var shape := CylinderShape3D.new()
+	shape.radius = mesa_radius
+	shape.height = mesa_height + sunk
+	var collision := CollisionShape3D.new()
+	collision.shape = shape
+	collision.position = Vector3(0, (mesa_height - sunk) * 0.5, 0)
+	body.add_child(collision)
+	var bands := [Color(0.72, 0.42, 0.3), Color(0.8, 0.55, 0.38), Color(0.66, 0.38, 0.28), Color(0.85, 0.62, 0.45)]
+	var layers := 4
+	var layer_height := (mesa_height + sunk) / layers
+	for i in layers:
+		var mesh := CylinderMesh.new()
+		var r := mesa_radius * (1.04 - 0.03 * i)
+		mesh.top_radius = r * 0.97
+		mesh.bottom_radius = r
+		mesh.height = layer_height
+		mesh.radial_segments = 14
+		var instance := MeshInstance3D.new()
+		instance.mesh = mesh
+		instance.material_override = _material(bands[i % bands.size()], 0.95)
+		instance.position = Vector3(0, -sunk + layer_height * (i + 0.5), 0)
+		body.add_child(instance)
+
+
+func _route() -> Path3D:
+	var level := _level()
+	var route := level.get_node_or_null("Route") as Path3D if level else null
+	if route == null or route.curve == null or route.curve.point_count < 2:
+		return null
+	return route
 
 
 ## Our height in the level (the level's own space).

@@ -21,6 +21,7 @@ const PLAYER_SCENE := preload("res://scenes/player.tscn")
 ## The levels, in menu order. The first one is the default.
 const LEVELS: Array[Dictionary] = [
 	{id = "meadow", name = "Level 1: Meadow Run", scene = "res://scenes/level_1.tscn"},
+	{id = "canyon", name = "Level 2: Dusty Canyon", scene = "res://scenes/level_2.tscn"},
 	{id = "test", name = "Test Route", scene = "res://scenes/test_route.tscn"},
 ]
 ## Where levels are put, so their start (local z = 0) is at the garage's edge.
@@ -66,6 +67,7 @@ func _ready() -> void:
 	_results.drive_again_pressed.connect(func() -> void:
 		if _level():
 			_level().restart())
+	_results.next_level_pressed.connect(func() -> void: _go_to_level(_next_level_index()))
 	_handle_command_line()
 
 
@@ -154,6 +156,28 @@ func _load_level(index: int) -> void:
 	print("[%s] loaded %s" % ["host" if multiplayer.is_server() else "client", LEVELS[index].name])
 
 
+## The level after this one in LEVELS (not the test route), or -1.
+func _next_level_index() -> int:
+	var next := level_index + 1
+	if next <= 0 or next >= LEVELS.size() or LEVELS[next].id == "test":
+		return -1
+	return next
+
+
+## Host: everyone moves on to another level. The crew keeps its vehicle, parts
+## and bank, and starts at the new level's start line.
+func _go_to_level(index: int) -> void:
+	if not multiplayer.is_server() or index < 0 or index == level_index:
+		return
+	Network.peers_with_level.clear() # Until each of them has loaded it.
+	_load_level(index)
+	_rpc_load_level.rpc(index)
+	_results.hide()
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	# Once it's set up: fresh loot, and the vehicle and crew to the start.
+	_level().restart.call_deferred()
+
+
 ## Host: a player joined; tell them which level we're playing.
 func _send_level(peer_id: int) -> void:
 	if multiplayer.is_server() and peer_id != multiplayer.get_unique_id():
@@ -163,6 +187,7 @@ func _send_level(peer_id: int) -> void:
 @rpc("authority", "call_remote", "reliable")
 func _rpc_load_level(index: int) -> void:
 	_load_level(index)
+	_results.hide()
 	_rpc_level_loaded.rpc_id(1)
 
 
@@ -180,7 +205,9 @@ func _show_banner(text: String, seconds: float) -> void:
 func _on_level_finished(results: Dictionary) -> void:
 	if menu.visible:
 		return
-	_results.show_results(_level().level_name, results, multiplayer.is_server())
+	var next := _next_level_index()
+	_results.show_results(_level().level_name, results, multiplayer.is_server(),
+			LEVELS[next].name if next >= 0 else "")
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE # To click the buttons.
 
 

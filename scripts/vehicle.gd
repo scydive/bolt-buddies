@@ -658,6 +658,7 @@ func _is_bed_cell(cell: Vector3i) -> bool:
 # --- Host: simulation -------------------------------------------------------
 
 func _simulate(delta: float) -> void:
+	_drag_in_sand()
 	if is_trailer:
 		_simulate_trailer(delta)
 		return
@@ -731,6 +732,20 @@ func _simulate_trailer(delta: float) -> void:
 		elif vehicle:
 			_teleport(vehicle.trailer_transform_behind(vehicle.respawn_transform, self, null)
 					* Transform3D(Basis(), Vector3(0, 0, -2)))
+
+
+## Host: soft sand (RoutePiece SAND) holds the wheels back.
+func _drag_in_sand() -> void:
+	var zones := get_tree().get_nodes_in_group("soft_ground")
+	if zones.is_empty() or not is_grounded():
+		return
+	var deepest := 0.0
+	for zone: RoutePiece in zones:
+		deepest = maxf(deepest, zone.sand_at(global_position))
+	if deepest <= 0.0:
+		return
+	var flat := Vector3(linear_velocity.x, 0.0, linear_velocity.z)
+	apply_central_force(-flat * mass * RoutePiece.SAND_DRAG * deepest)
 
 
 ## Host: is any wheel on the ground?

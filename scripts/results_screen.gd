@@ -1,12 +1,14 @@
 class_name ResultsScreen
 extends Control
 ## The panel shown when the crew finishes a level: time, the loot brought home
-## (per kind, then the total), falls and checkpoints. The host gets a "Drive
-## again" button; everyone can close it and open it again with Tab.
+## (per kind, then the total), falls and checkpoints. The host gets "Drive
+## again" and (when there is one) "Next level" buttons; everyone can close it
+## and open it again with Tab.
 ##
 ## Built in code so it's easy to read in one place. main.gd owns it.
 
 signal drive_again_pressed
+signal next_level_pressed
 
 const GOLD := Color(1, 0.85, 0.2)
 const SOFT := Color(1, 0.95, 0.8)
@@ -18,6 +20,7 @@ var _total: Label
 var _stats: Label
 var _bank: Label
 var _drive_again: Button
+var _next_level: Button
 var _waiting: Label
 var _shown_total := 0.0
 var _total_target := 0
@@ -78,7 +81,13 @@ func _ready() -> void:
 	_drive_again.focus_mode = Control.FOCUS_NONE # Keep Tab for showing/hiding.
 	_drive_again.pressed.connect(func() -> void: drive_again_pressed.emit())
 	buttons.add_child(_drive_again)
-	_waiting = _label(18, SOFT, "The host can start the next run.")
+	_next_level = Button.new()
+	_next_level.text = "  Next level  "
+	_next_level.add_theme_font_size_override("font_size", 22)
+	_next_level.focus_mode = Control.FOCUS_NONE
+	_next_level.pressed.connect(func() -> void: next_level_pressed.emit())
+	buttons.add_child(_next_level)
+	_waiting = _label(18, SOFT, "The host picks what's next.")
 	buttons.add_child(_waiting)
 	var close := Button.new()
 	close.text = "  Close (Tab)  "
@@ -97,7 +106,8 @@ func _process(delta: float) -> void:
 
 
 ## Fill in the results (see Level._results()) and show them.
-func show_results(level_name: String, results: Dictionary, is_host: bool) -> void:
+## next_level: the next level's name ("" if this was the last one).
+func show_results(level_name: String, results: Dictionary, is_host: bool, next_level := "") -> void:
 	_title.text = "%s COMPLETE!" % level_name.to_upper()
 	var time: float = results.get("time", 0.0)
 	var best: float = results.get("best", time)
@@ -136,6 +146,8 @@ func show_results(level_name: String, results: Dictionary, is_host: bool) -> voi
 	_stats.text = "Falls: %d     Checkpoints: %d/%d" % [results.get("falls", 0),
 			results.get("checkpoints", 0), results.get("checkpoint_count", 0)]
 	_drive_again.visible = is_host
+	_next_level.visible = is_host and next_level != ""
+	_next_level.text = "  Next: %s  " % next_level
 	_waiting.visible = not is_host
 	show()
 

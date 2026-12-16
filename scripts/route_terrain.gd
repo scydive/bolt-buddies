@@ -41,6 +41,17 @@ extends Node3D
 @export var edge_width := 70.0
 ## Different numbers make different hills.
 @export var noise_seed := 7
+## Step the hills into flat terraces this tall (m) with steep rock faces between,
+## like desert mesas. 0: smooth rolling hills.
+@export var terrace_step := 0.0
+## The ground's colours: grass (two shades, in patches), the road, and rock
+## (steep slopes, mountains, canyon walls).
+@export_group("Colours")
+@export var grass := Color(0.38, 0.62, 0.27)
+@export var grass_dry := Color(0.58, 0.66, 0.3)
+@export var dirt := Color(0.62, 0.48, 0.32)
+@export var rock := Color(0.5, 0.48, 0.45)
+@export_group("")
 ## Tick to build it again (in the editor, after moving the route).
 @export var rebuild := false:
 	set(value):
@@ -49,10 +60,6 @@ extends Node3D
 
 const CHUNK_CELLS := 48
 const COLLISION_LAYER := 1
-const GRASS := Color(0.38, 0.62, 0.27)
-const GRASS_DRY := Color(0.58, 0.66, 0.3)
-const DIRT := Color(0.62, 0.48, 0.32)
-const ROCK := Color(0.5, 0.48, 0.45)
 
 ## The grid: origin (local x, z of point 0, 0), size in points, heights.
 var grid_origin := Vector2.ZERO
@@ -253,7 +260,12 @@ func _height(x: float, z: float, near: Array) -> float:
 	var rise := maxf(d - half, 0.0) * valley_slope
 	var hills := (_noise.get_noise_2d(x, z) * 0.5 + 0.5) * hill_height \
 			* smoothstep(half, half + 50.0, d)
-	var h := road + (rise + hills) * off_road
+	var up := rise + hills
+	if terrace_step > 0.0:
+		var steps := up / terrace_step
+		var whole := floorf(steps)
+		up = (whole + smoothstep(0.72, 1.0, steps - whole)) * terrace_step
+	var h := road + up * off_road
 	# Flat around the garage, and just under its floor inside it.
 	var garage := Vector2(maxf(maxf(garage_area.position.x - x, x - garage_area.end.x), 0.0),
 			maxf(maxf(garage_area.position.y - z, z - garage_area.end.y), 0.0)).length()
@@ -323,11 +335,11 @@ func _normal(gx: int, gz: int) -> Vector3:
 
 func _color(x: float, z: float, normal: Vector3, off_road: float, h: float) -> Color:
 	var patches := _noise.get_noise_2d(x * 4.0 + 100.0, z * 4.0) * 0.5 + 0.5
-	var grass := GRASS.lerp(GRASS_DRY, smoothstep(0.35, 0.8, patches))
-	var color := DIRT.lerp(grass, off_road)
+	var ground := grass.lerp(grass_dry, smoothstep(0.35, 0.8, patches))
+	var color := dirt.lerp(ground, off_road)
 	# Steep slopes and high mountains are rock; canyon walls too.
 	var steep := 1.0 - smoothstep(0.65, 0.85, normal.y)
-	color = color.lerp(ROCK, maxf(steep, smoothstep(-2.0, -8.0, h)))
+	color = color.lerp(rock, maxf(steep, smoothstep(-2.0, -8.0, h)))
 	return color
 
 

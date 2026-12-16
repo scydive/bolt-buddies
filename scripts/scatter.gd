@@ -8,7 +8,12 @@ extends Node3D
 ## trees get a trunk to bump into. The same seed makes the same meadow on every
 ## machine, so nothing needs to be sent.
 
+enum Style { MEADOW, DESERT }
+
 @export var terrain_path := NodePath("../Terrain")
+## MEADOW: trees, bushes, flowers. DESERT: cacti (`trees`), dry shrubs
+## (`bushes`) and rocks (a tenth of `flowers`).
+@export var style := Style.MEADOW
 @export var trees := 700
 @export var bushes := 500
 @export var flowers := 6000
@@ -22,6 +27,9 @@ extends Node3D
 
 const CROWN_COLORS := [Color(0.27, 0.55, 0.22), Color(0.33, 0.62, 0.25), Color(0.42, 0.66, 0.24),
 		Color(0.22, 0.48, 0.24)]
+const CACTUS_COLORS := [Color(0.3, 0.52, 0.28), Color(0.36, 0.56, 0.3), Color(0.26, 0.46, 0.3)]
+const SHRUB_COLORS := [Color(0.55, 0.52, 0.3), Color(0.62, 0.55, 0.34), Color(0.48, 0.47, 0.3)]
+const ROCK_COLORS := [Color(0.62, 0.42, 0.32), Color(0.7, 0.52, 0.4), Color(0.55, 0.45, 0.4)]
 const FLOWER_COLORS := [Color(1, 0.95, 0.4), Color(1, 1, 1), Color(0.95, 0.5, 0.7),
 		Color(0.65, 0.55, 1.0), Color(1, 0.6, 0.25)]
 
@@ -41,6 +49,9 @@ func build() -> void:
 	random.seed = seed_
 	var size := Vector2((terrain.grid_width - 1) * terrain.cell_size,
 			(terrain.grid_depth - 1) * terrain.cell_size)
+	if style == Style.DESERT:
+		_build_desert(terrain, random, size)
+		return
 
 	# Trees: a trunk and a round crown (two balls), lollipop style.
 	var tree_spots: Array[Transform3D] = []
@@ -136,6 +147,118 @@ func build() -> void:
 	flower_mesh.radial_segments = 6
 	flower_mesh.rings = 2
 	_add_multimesh(flower_mesh, flower_spots, flower_colors, _material(Color.WHITE, true), true)
+
+
+func _build_desert(terrain: RouteTerrain, random: RandomNumberGenerator, size: Vector2) -> void:
+	# Cacti: a tall trunk and up to two arms (an elbow out, then up).
+	var trunks: Array[Transform3D] = []
+	var arms_out: Array[Transform3D] = []
+	var arms_up: Array[Transform3D] = []
+	var trunk_colors: Array[Color] = []
+	var out_colors: Array[Color] = []
+	var up_colors: Array[Color] = []
+	var cactus_spots: Array[Transform3D] = []
+	for i in trees:
+		var spot := _random_spot(terrain, random, size, road_clearance + 4.0)
+		if spot.y > 25.0 or spot.y < -1.0:
+			continue
+		var s := random.randf_range(0.7, 1.4)
+		var t := Transform3D(Basis(Vector3.UP, random.randf() * TAU).scaled(Vector3.ONE * s), spot)
+		var color: Color = CACTUS_COLORS[random.randi() % CACTUS_COLORS.size()]
+		cactus_spots.append(t)
+		trunks.append(t * Transform3D(Basis(), Vector3(0, 1.75, 0)))
+		trunk_colors.append(color)
+		for side: float in [-1.0, 1.0]:
+			if random.randf() < 0.35:
+				continue
+			var at := random.randf_range(1.2, 2.2)
+			arms_out.append(t * Transform3D(Basis(Vector3.BACK, PI * 0.5), Vector3(side * 0.5, at, 0)))
+			out_colors.append(color)
+			arms_up.append(t * Transform3D(Basis(), Vector3(side * 0.75, at + 0.55, 0)))
+			up_colors.append(color)
+	var trunk_mesh := CapsuleMesh.new()
+	trunk_mesh.radius = 0.32
+	trunk_mesh.height = 3.5
+	trunk_mesh.radial_segments = 10
+	_add_multimesh(trunk_mesh, trunks, trunk_colors, _material(Color.WHITE, true))
+	var out_mesh := CylinderMesh.new()
+	out_mesh.top_radius = 0.18
+	out_mesh.bottom_radius = 0.18
+	out_mesh.height = 0.6
+	out_mesh.radial_segments = 8
+	_add_multimesh(out_mesh, arms_out, out_colors, _material(Color.WHITE, true))
+	var up_mesh := CapsuleMesh.new()
+	up_mesh.radius = 0.2
+	up_mesh.height = 1.3
+	up_mesh.radial_segments = 8
+	_add_multimesh(up_mesh, arms_up, up_colors, _material(Color.WHITE, true))
+	if not Engine.is_editor_hint():
+		var body := StaticBody3D.new()
+		body.collision_layer = 1
+		body.collision_mask = 0
+		add_child(body)
+		for t in cactus_spots:
+			var shape := CylinderShape3D.new()
+			shape.radius = 0.32 * t.basis.get_scale().x
+			shape.height = 3.5 * t.basis.get_scale().x
+			var collision := CollisionShape3D.new()
+			collision.shape = shape
+			collision.position = t.origin + Vector3.UP * shape.height * 0.5
+			body.add_child(collision)
+
+	# Dry shrubs: low, flat, scruffy. No collision (you drive through them).
+	var shrub_spots: Array[Transform3D] = []
+	var shrub_colors: Array[Color] = []
+	for i in bushes:
+		var spot := _random_spot(terrain, random, size, road_clearance - 3.0)
+		if spot.y > 25.0:
+			continue
+		var s := random.randf_range(0.4, 0.9)
+		shrub_spots.append(Transform3D(Basis(Vector3.UP, random.randf() * TAU).scaled(
+				Vector3(s * 1.4, s * 0.55, s * 1.1)), spot + Vector3.UP * 0.12 * s))
+		shrub_colors.append(SHRUB_COLORS[random.randi() % SHRUB_COLORS.size()])
+	var shrub_mesh := SphereMesh.new()
+	shrub_mesh.radius = 0.8
+	shrub_mesh.height = 1.6
+	shrub_mesh.radial_segments = 7
+	shrub_mesh.rings = 4
+	_add_multimesh(shrub_mesh, shrub_spots, shrub_colors, _material(Color.WHITE, true))
+
+	# Rocks: pebbles and boulders, half sunk into the sand. Big ones are solid.
+	var rock_spots: Array[Transform3D] = []
+	var rock_colors: Array[Color] = []
+	var solid: Array[Vector3] = [] # x, y, z = centre; radius in a parallel list.
+	var radii: Array[float] = []
+	for i in flowers / 10:
+		var spot := _random_spot(terrain, random, size, road_clearance - 2.0)
+		if spot.y > 30.0:
+			continue
+		var r := 0.15 + pow(random.randf(), 3.0) * 1.6
+		var center := spot + Vector3.UP * r * 0.3
+		rock_spots.append(Transform3D(Basis(Vector3.UP, random.randf() * TAU).scaled(
+				Vector3(random.randf_range(1.0, 1.4), random.randf_range(0.6, 0.9), 1.0) * r), center))
+		rock_colors.append(ROCK_COLORS[random.randi() % ROCK_COLORS.size()])
+		if r > 0.6:
+			solid.append(center)
+			radii.append(r * 0.85)
+	var rock_mesh := SphereMesh.new()
+	rock_mesh.radius = 1.0
+	rock_mesh.height = 2.0
+	rock_mesh.radial_segments = 8
+	rock_mesh.rings = 5
+	_add_multimesh(rock_mesh, rock_spots, rock_colors, _material(Color.WHITE, true))
+	if not Engine.is_editor_hint() and not solid.is_empty():
+		var body := StaticBody3D.new()
+		body.collision_layer = 1
+		body.collision_mask = 0
+		add_child(body)
+		for i in solid.size():
+			var shape := SphereShape3D.new()
+			shape.radius = radii[i]
+			var collision := CollisionShape3D.new()
+			collision.shape = shape
+			collision.position = solid[i]
+			body.add_child(collision)
 
 
 ## A random point on the terrain (our space = the terrain's), off the road and

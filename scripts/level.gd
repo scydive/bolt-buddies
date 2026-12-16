@@ -39,6 +39,21 @@ signal restarted
 @export var hint := "Too slow to make the jump? Put a Booster on the back and hold Shift while driving."
 ## Where splashes go when the vehicle falls (the water's height).
 @export var water_height := -14.0
+## The sky, haze and sunlight while this level is loaded (the garage shares them).
+## The defaults are the meadow's.
+@export_group("Look")
+@export var sky_top := Color(0.25, 0.47, 0.88)
+@export var sky_horizon := Color(0.72, 0.83, 0.96)
+## Below the horizon, past the edge of the map.
+@export var sky_ground := Color(0.3, 0.45, 0.32)
+@export var fog_color := Color(0.72, 0.82, 0.95)
+@export var fog_density := 0.0015
+@export var sun_color := Color(1, 0.96, 0.88)
+@export var sun_energy := 1.3
+## How much bright things bloom. Bright, sandy levels want less, or far-away
+## shiny loot gets big halos.
+@export var glow_intensity := 0.7
+@export_group("")
 ## Below this height the vehicle has fallen (it's put back a bit lower down).
 const FELL_HEIGHT := -10.0
 const GATE_WIDTH := 14.0
@@ -73,6 +88,7 @@ var _gate_materials: Array[StandardMaterial3D] = []
 
 func _ready() -> void:
 	add_to_group("levels")
+	_apply_look()
 	for i in gates.size():
 		_build_gate(gates[i], i + 1)
 	Network.player_joined.connect(_on_player_joined)
@@ -112,6 +128,30 @@ func _physics_process(_delta: float) -> void:
 		Progress.deposit(results.banked)
 		results.bank = Progress.bank
 		_rpc_finished.rpc(results)
+
+
+## Paint the sky, haze and sun for this level.
+func _apply_look() -> void:
+	var main := get_tree().current_scene
+	if main == null:
+		return
+	var world := main.get_node_or_null("WorldEnvironment") as WorldEnvironment
+	if world and world.environment:
+		var environment := world.environment
+		environment.fog_light_color = fog_color
+		environment.fog_density = fog_density
+		environment.glow_intensity = glow_intensity
+		var sky_material := environment.sky.sky_material as ProceduralSkyMaterial \
+				if environment.sky else null
+		if sky_material:
+			sky_material.sky_top_color = sky_top
+			sky_material.sky_horizon_color = sky_horizon
+			sky_material.ground_horizon_color = sky_horizon
+			sky_material.ground_bottom_color = sky_ground
+	var sun := main.get_node_or_null("Sun") as DirectionalLight3D
+	if sun:
+		sun.light_color = sun_color
+		sun.light_energy = sun_energy
 
 
 # --- Used by the HUD and the players (every machine) ----------------------------

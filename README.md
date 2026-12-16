@@ -125,14 +125,29 @@ Your Godot .NET build opens this project fine; GDScript works in both builds.
 - Big wheels roll over the rock garden; small ones get stuck now and then (back up, or press **T**). A toolbox
   after each checkpoint fixes what the rocks chip off.
 
+**Level 2: Dusty Canyon (done)**
+- About 1.5 km through a desert of terraced sandstone, cacti and boulders: washboard humps, a patch of soft sand,
+  checkpoint 1 (with a rock mesa that has the Golden Bean statue on top), a climb onto a plateau, a road along a
+  gorge's edge, a jump across a canyon up on the plateau, back down to checkpoint 2, a boulder field, deep sand, a
+  plank bridge, checkpoint 3, more washboard, two jumps and the finish. 19 pieces of loot.
+- **Soft sand** grabs the wheels: with the engine alone you crawl through at a walking pace. Boost through it.
+- **Loot on a mesa**: you can't climb up, so throw the lasso up onto it (aim high: a bit back from the tower works
+  best), then pull it down. The statue is heavy: two of you pull, or tie the rope to a winch.
+- When the crew finishes a level, the host gets a **Next level** button on the results screen (next to Drive
+  again). Everyone moves on together, keeping the vehicle, its parts and the bank.
+
 **How levels are made**
 - A level has a **Route** (a Path3D: the road's middle line, its height included), a **Terrain** (RouteTerrain)
   that makes hills, the road and canyons around the route when the level loads, and a **Scatter** that plants trees,
   bushes and flowers. All of it comes from the route and a few numbers, so every machine makes the same world and
   nothing is sent over the network.
 - Everything on the route is a **RoutePiece**: you give it a distance along the route (and how far to the side)
-  instead of a position. Its kind makes it a GAP (canyon + ramp), LOGS, ROCKS, BRIDGE, or just a MARKER that holds
-  children in place (checkpoint gates, crates, loot, start line, finish). Canyon pieces dig into the terrain.
+  instead of a position. Its kind makes it a GAP (canyon + ramp), LOGS, ROCKS, BRIDGE, SAND (soft sand), BUMPS
+  (washboard), LEDGE (the ground past one side of the road drops away), MESA (a rock tower), or just a MARKER that
+  holds children in place (checkpoint gates, crates, loot, start line, finish). Canyon and ledge pieces dig into the
+  terrain.
+- A level picks its look: the sky, haze, sunlight and glow (on the level), the ground's colours and terraces (on
+  Terrain), and MEADOW or DESERT plants and rocks (on Scatter).
 - In the editor: move the route's points, then tick **Rebuild** on Terrain and Scatter. Change a piece's
   **Distance** and it slides along the road.
 
@@ -316,5 +331,5 @@ shaders/grid_ground.gdshader  Checkerboard ground
 
 ## Next up
 
-1. Levels 2 and 3 (new environments from the same pieces, plus a few new obstacles), with a "Next level" button.
+1. Level 3 (a new environment, a few new obstacles).
 2. Meadow Run polish.
