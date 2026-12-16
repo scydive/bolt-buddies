@@ -146,6 +146,9 @@ Your Godot .NET build opens this project fine; GDScript works in both builds.
   (washboard), LEDGE (the ground past one side of the road drops away), MESA (a rock tower), or just a MARKER that
   holds children in place (checkpoint gates, crates, loot, start line, finish). Canyon and ledge pieces dig into the
   terrain.
+- Levels 1 and 2 are written by small Python scripts in `tools/` (`python tools/gen_level2.py .` rewrites
+  `scenes/level_2.tscn`): the route as straights and turns, then every piece by distance. Change the script and run it
+  again, or edit the scene in Godot (but running the script again overwrites those edits).
 - A level picks its look: the sky, haze, sunlight and glow (on the level), the ground's colours and terraces (on
   Terrain), and MEADOW or DESERT plants and rocks (on Scatter).
 - In the editor: move the route's points, then tick **Rebuild** on Terrain and Scatter. Change a piece's
