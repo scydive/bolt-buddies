@@ -5,3 +5,8 @@
 *.ogg binary
 *.wav binary
 *.glb binary
+*.dll binary
+*.so binary
+*.dylib binary
+*.exe binary
+*.pck binary
