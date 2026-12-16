@@ -90,6 +90,7 @@ func _on_unlocked(type: int) -> void:
 		return
 	_refresh()
 	Effects.confetti(global_position + Vector3.UP * 1.5)
+	Sfx.play("cash", global_position + Vector3.UP * 1.5)
 
 
 ## Locked parts are shown dark and see-through.

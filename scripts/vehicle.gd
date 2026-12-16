@@ -159,6 +159,13 @@ var _bump_cooldown := 0.0
 var _dust := {}
 ## Draws every block chunk of the vehicle as one smooth mesh.
 var _blocks_mesh: MeshInstance3D
+# Sound: the engine hum and the booster roar follow the vehicle.
+var _engine_sound: AudioStreamPlayer3D
+var _booster_sound: AudioStreamPlayer3D
+var _had_driver := false
+var _winch_turned := 0.0
+## Who sat where, as of the last seat list (the host changes `seated` early).
+var _seats_heard := {}
 
 @onready var driver_seat: Marker3D = $DriverSeat
 @onready var exit_point: Marker3D = $ExitPoint
@@ -208,6 +215,44 @@ func _physics_process(delta: float) -> void:
 	# Capped, so a teleport (reset/respawn) doesn't count as a 1000 km/h hit.
 	frame_velocity = ((frame_transform.origin - previous_frame.origin) / delta).limit_length(40.0)
 	_update_dust()
+	_update_sounds(delta)
+
+
+func _exit_tree() -> void:
+	# Stop the loops, so the game quits cleanly while they're playing.
+	for sound: AudioStreamPlayer3D in [_engine_sound, _booster_sound]:
+		if sound:
+			sound.stop()
+
+
+## Every machine: the engine hums while someone drives, higher the faster we
+## go; the boosters roar while they fire.
+func _update_sounds(delta: float) -> void:
+	if is_trailer:
+		return
+	if _engine_sound == null:
+		_engine_sound = Sfx.make_loop("engine_loop", self)
+		_booster_sound = Sfx.make_loop("booster_loop", self)
+	var driven := driver_id != 0
+	if driven and not _had_driver:
+		Sfx.play("vroom", frame_transform.origin, -2.0)
+	_had_driver = driven
+	var speed := frame_velocity.length()
+	_engine_sound.global_position = frame_transform.origin
+	if driven:
+		if not _engine_sound.playing:
+			_engine_sound.play()
+		var target_pitch := 0.75 + clampf(speed / 18.0, 0.0, 1.4)
+		_engine_sound.pitch_scale = lerpf(_engine_sound.pitch_scale, target_pitch, 1.0 - exp(-4.0 * delta))
+		_engine_sound.volume_db = lerpf(-14.0, -6.0, clampf(speed / 15.0, 0.0, 1.0))
+	elif _engine_sound.playing:
+		_engine_sound.stop()
+	_booster_sound.global_position = frame_transform.origin
+	if boosting and not _booster_sound.playing:
+		_booster_sound.play()
+		_booster_sound.volume_db = -6.0
+	elif not boosting and _booster_sound.playing:
+		_booster_sound.stop()
 
 
 # --- Driver seat API (called by the local player) ---------------------------
@@ -356,6 +401,7 @@ func _rpc_coupled(trailer_path: String) -> void:
 	if trailer or was:
 		Effects.sparks(at, Vector3.UP, 0.4)
 		Effects.puff(at, Color(0.8, 0.8, 0.8), 0.4)
+		Sfx.play("clank", at, 0.0, 1.0 if trailer else 1.2)
 
 
 ## Trailer: fold the parking stand up while towed so it can't snag on logs and
@@ -474,8 +520,13 @@ func _seated_list() -> Array:
 @rpc("authority", "call_local", "reliable")
 func _rpc_seated(list: Array) -> void:
 	seated.clear()
+	var heard := {}
 	for entry: Array in list:
 		seated[entry[0]] = entry[1]
+		heard[entry[0]] = entry[1]
+		if _seats_heard.get(entry[0]) != entry[1]: # Someone just sat down.
+			Sfx.play("squish", seat_cell_transform(entry[1]).origin, -4.0)
+	_seats_heard = heard
 
 
 func show_seat_prompt(visible_: bool) -> void:
@@ -551,6 +602,7 @@ func _rpc_part_repaired(cell: Vector3i) -> void:
 	_add_part(cell, part.type, part.rot, Parts.FULL_CHUNKS[part.type])
 	_on_parts_changed()
 	Effects.confetti(get_global_transform_interpolated() * Parts.cell_to_local(cell))
+	Sfx.play("clunk", get_global_transform_interpolated() * Parts.cell_to_local(cell), 0.0, 1.2)
 
 
 ## Host: put the vehicle back at respawn_transform (the last checkpoint).
@@ -603,6 +655,11 @@ func spin_winch(point: Vector3, rope_change: float) -> void:
 	var drum: Node3D = parts[cell].visual.find_child("Drum", true, false)
 	if drum:
 		drum.rotate_object_local(Vector3.UP, rope_change / 0.2)
+	# The ratchet clicks as the drum turns.
+	_winch_turned += absf(rope_change)
+	if _winch_turned > 0.12:
+		_winch_turned = 0.0
+		Sfx.play("tick", global_transform * point, -6.0)
 
 
 # --- Building API (called by the local player) -------------------------------
@@ -1033,6 +1090,7 @@ func _rpc_state(time: float, pos: Vector3, rot: Quaternion, vel: Vector3,
 func _rpc_add_part(cell: Vector3i, type: int, rotation_steps: int) -> void:
 	_add_part(cell, type, rotation_steps, Parts.FULL_CHUNKS[type])
 	_on_parts_changed()
+	Sfx.play("clunk", frame_transform * Parts.cell_to_local(cell))
 
 
 ## Adds (or rebuilds) the part in a cell, with the chunks it has left.
@@ -1057,6 +1115,7 @@ func _rpc_remove_part(cell: Vector3i) -> void:
 	if parts.has(cell):
 		_remove_part_nodes(cell)
 		_on_parts_changed()
+		Sfx.play("pop", frame_transform * Parts.cell_to_local(cell))
 
 
 ## Every machine: sparks (or a dust puff for a landing) where something hit.
@@ -1067,6 +1126,11 @@ func _rpc_crash_effects(at: Vector3, hit_side: Vector3, strength: float) -> void
 		Effects.puff(at, Effects.DUST_COLOR, clampf(strength, 0.6, 1.5))
 	if not landing or strength >= 1.0:
 		Effects.sparks(at, -hit_side + Vector3.UP * 0.5, clampf(strength, 0.6, 2.0))
+	var loudness := clampf(-10.0 + strength * 6.0, -10.0, 3.0)
+	if landing:
+		Sfx.play("thud", at, loudness)
+	else:
+		Sfx.play("crash_big" if strength >= 1.5 else "crash_small", at, loudness)
 	crashed.emit(strength, at)
 
 
@@ -1082,6 +1146,7 @@ func _rpc_damage(damage: Array, velocity: Vector3) -> void:
 		var part: Dictionary = parts[cell]
 		var where := frame_transform * Transform3D(Parts.rotation_basis(part.rot), Parts.cell_to_local(cell))
 		Effects.puff(where.origin, Parts.COLORS[part.type].lightened(0.3), 0.7)
+		Sfx.play("crunch", where.origin, -2.0 if remaining == 0 else -6.0)
 		if remaining == 0 and not Parts.has_chunk_shapes(part.type):
 			_throw_debris(Parts.build_debris(part.type, where, velocity + _toss()))
 		else:

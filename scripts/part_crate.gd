@@ -293,6 +293,7 @@ func _rpc_given(type: int) -> void:
 	var player := _player(multiplayer.get_unique_id())
 	if player and player.has_method("take_part"):
 		player.take_part(type)
+	Sfx.play("pop", global_position + Vector3.UP, -3.0, 0.9)
 
 
 @rpc("authority", "call_local", "reliable")
@@ -301,3 +302,5 @@ func _rpc_repaired() -> void:
 	var vehicle := Vehicle.main(get_tree())
 	if vehicle:
 		Effects.puff(vehicle.frame_transform.origin + Vector3.UP, Color(1, 1, 1), 1.5)
+		Sfx.play("clunk", vehicle.frame_transform.origin, 2.0, 0.8)
+	Sfx.play_ui("chime", -6.0)

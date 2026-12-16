@@ -403,6 +403,7 @@ func _rpc_fell() -> void:
 	if vehicle:
 		var at := vehicle.frame_transform.origin
 		Effects.splash(Vector3(at.x, water_height, at.z))
+		Sfx.play("splash", Vector3(at.x, water_height, at.z), 2.0)
 
 
 @rpc("authority", "call_local", "reliable")
@@ -414,6 +415,7 @@ func _rpc_checkpoint(number: int) -> void:
 	for side: float in [-1.0, 1.0]:
 		Effects.confetti(gate.global_transform * Vector3(side * GATE_WIDTH * 0.5, 5.0, 0))
 	announced.emit("CHECKPOINT %d/%d" % [number, gates.size()], 2.0)
+	Sfx.play_ui("chime", -3.0)
 
 
 @rpc("authority", "call_local", "reliable")
@@ -424,6 +426,7 @@ func _rpc_finished(results: Dictionary) -> void:
 	last_results = results
 	for side: float in [-6.5, 6.5]:
 		Effects.confetti(finish.global_transform * Vector3(side, 0.5, 6.0))
+	Sfx.play_ui("fanfare", -2.0)
 	finished.emit(results)
 
 
@@ -443,6 +446,7 @@ func _rpc_restarted() -> void:
 @rpc("authority", "call_local", "reliable")
 func _rpc_regrouped() -> void:
 	_update_respawn()
+	Sfx.play_ui("whoop", -6.0)
 	for player in get_tree().get_nodes_in_group("players"):
 		if player.is_multiplayer_authority() and player.has_method("respawn_at_checkpoint"):
 			player.respawn_at_checkpoint()

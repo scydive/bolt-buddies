@@ -308,6 +308,8 @@ autoload/steam_link.gd   Steam: sign-in, lobbies, invites, sending through Steam
 scripts/net/link_peer.gd The network peer that carries the game over Steam (or the UDP test link)
 scripts/net/udp_link.gd  Local stand-in for Steam, for testing on one PC
 autoload/settings.gd     This player's options (mouse, view, sound, window), saved to disk (autoload "Settings")
+autoload/sfx.gd          Plays the sound effects (autoload "Sfx")
+sounds/                  The sound effects (.wav), made by tools/gen_sounds.py
 scripts/pause_menu.gd    The Esc menu: settings, invite friends, leave, quit
 autoload/progress.gd     The crew's bank and unlocked parts, saved to disk (autoload "Progress")
 scenes/main.tscn         Test world, menu, player spawning
@@ -338,6 +340,19 @@ shaders/terrain.gdshader The terrain's look
 scripts/menu.gd          Menu UI
 shaders/grid_ground.gdshader  Checkerboard ground
 ```
+
+## Sound
+
+Every sound is made from maths by `tools/gen_sounds.py` (needs Python with numpy), so there are no licences to
+worry about. They're placeholders with character. To use a better sound, replace its `.wav` in `sounds/` with
+the same name, and the game picks it up.
+
+- Sounds play where the game already shows something on every screen (sparks, puffs, confetti), so each machine
+  makes its own and they cost no network traffic.
+- `Sfx.play("clunk", where)` plays a sound in the world, and `Sfx.play_ui("chime")` plays one that isn't anywhere.
+- The engine and booster sounds loop. That's set in each file's Import tab (Loop Mode: Forward).
+- Volumes: Esc → Settings. Sounds play on the "SFX" bus; music, later, goes on "Music".
+- `--sfx-log` on the command line prints every sound as it plays.
 
 ## How the networking works
 

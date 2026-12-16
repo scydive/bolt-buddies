@@ -329,6 +329,7 @@ func drop_from(peer_id: int) -> void:
 @rpc("authority", "call_local", "reliable")
 func _rpc_set_carrier(peer_id: int) -> void:
 	carrier_id = peer_id
+	Sfx.play("bloop_up", global_position, -4.0)
 	_shape.disabled = true
 	freeze = true
 	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF # We place it every frame.
@@ -338,6 +339,7 @@ func _rpc_set_carrier(peer_id: int) -> void:
 @rpc("authority", "call_local", "reliable")
 func _rpc_released(position_: Vector3, velocity: Vector3) -> void:
 	carrier_id = 0
+	Sfx.play("whoosh" if velocity.length() > 4.0 else "bloop_down", position_, -5.0)
 	_shape.disabled = false
 	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_INHERIT
 	global_position = position_

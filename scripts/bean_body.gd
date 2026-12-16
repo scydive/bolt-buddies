@@ -53,6 +53,8 @@ var _arm_right: Node3D
 var _leg_left: Node3D
 var _leg_right: Node3D
 var _walk_phase := 0.0
+## A foot touched the ground (twice per walk cycle). The player plays a step.
+signal stepped
 var _time := 0.0
 var _squash := 0.0
 var _was_on_floor := true
@@ -105,7 +107,10 @@ func update_pose(delta: float, speed: float, on_floor: bool, driving: bool, carr
 		arm_r = Vector3(0.5, 0, -0.35)
 	elif on_floor:
 		if walk > 0.05:
+			var before := _walk_phase
 			_walk_phase += delta * (5.0 + speed * 1.5)
+			if int(before / PI) != int(_walk_phase / PI):
+				stepped.emit()
 		var swing := sin(_walk_phase) * 0.8 * walk
 		leg_l.x = swing
 		leg_r.x = -swing

@@ -185,6 +185,9 @@ var _shown_yaw := 0.0
 ## How fast other players look like they're walking and moving (for animation).
 var _remote_speed := 0.0
 var _remote_velocity := Vector3.ZERO
+# Sound: were we on the ground last frame, and how long have we been in the air.
+var _was_on_floor := true
+var _air_time := 0.0
 
 @onready var collision_shape: CollisionShape3D = $CollisionShape3D
 @onready var model: BeanBody = $Model
@@ -209,6 +212,8 @@ func _ready() -> void:
 	_tool_holder.position = TOOL_IN_HAND
 	model.add_child(_tool_holder)
 	name_label.text = display_name
+	model.stepped.connect(func() -> void:
+		Sfx.play("step", global_position, -16.0 if is_multiplayer_authority() else -12.0, 1.0, 0.2))
 
 	if is_multiplayer_authority():
 		_setup_local_player()
@@ -972,6 +977,18 @@ func _process(delta: float) -> void:
 
 ## Pose the bean body. Works the same for us and for other players: it only
 ## uses the replicated flags, and how fast the player is moving.
+## Every machine, every player: a hop when they jump, a thump when they land
+## after a fall. (Footsteps come from the body's walk cycle, see _ready.)
+func _jump_and_land_sounds(delta: float, world_velocity: Vector3) -> void:
+	var on_floor := sync_flags & 1 != 0
+	if on_floor and not _was_on_floor and _air_time > 0.35:
+		Sfx.play("thud", global_position, clampf(-22.0 + _air_time * 8.0, -22.0, -8.0), 1.6)
+	elif not on_floor and _was_on_floor and world_velocity.y > 2.0:
+		Sfx.play("boing", global_position, -12.0)
+	_air_time = 0.0 if on_floor else _air_time + delta
+	_was_on_floor = on_floor
+
+
 func _animate(delta: float) -> void:
 	var speed: float
 	var world_velocity: Vector3
@@ -986,6 +1003,7 @@ func _animate(delta: float) -> void:
 	var manager := _loot_manager()
 	var carrying := held_part >= 0 or (manager != null and manager.carried_by(name.to_int()) != null)
 	model.update_pose(delta, speed, sync_flags & 1 != 0, _is_driver(), carrying, sync_flags & 8 != 0)
+	_jump_and_land_sounds(delta, world_velocity)
 	held_part_holder.visible = not knocked
 	var shown_tool := tool if not carrying and not _is_driver() else Tools.Tool.NONE
 	if shown_tool != _tool_shown:
@@ -1191,6 +1209,7 @@ func _use_tool(active: int, clicked: bool, right_clicked: bool) -> void:
 			if int(before * 4.0) != int(_wrench_progress * 4.0):
 				var at := _aim_vehicle.get_global_transform_interpolated() * Parts.cell_to_local(_aim_take_cell)
 				Effects.sparks(at, (camera.global_position - at).normalized(), 0.4)
+				Sfx.play("tick", at, -2.0, 0.8)
 			if _wrench_progress >= Tools.WRENCH_TIME:
 				_aim_vehicle.request_repair_part(_aim_take_cell)
 				_wrench_progress = 0.0
@@ -1201,6 +1220,7 @@ func _use_tool(active: int, clicked: bool, right_clicked: bool) -> void:
 					loot.request_yank()
 					_grab_cooldown = Tools.GRAB_COOLDOWN
 					Effects.puff(loot.global_position, Color(1, 0.9, 0.6), 0.4)
+					Sfx.play("boing", loot.global_position, -4.0, 1.4)
 
 
 ## Let go of the lasso we swing: it flies where we look, further the longer we swung it.

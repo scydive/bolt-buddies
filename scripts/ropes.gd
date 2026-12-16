@@ -753,7 +753,15 @@ func _list() -> Array:
 
 @rpc("authority", "call_remote", "reliable")
 func _rpc_set(id: int, rope: Dictionary) -> void:
+	var was_flying: bool = ropes.has(id) and ropes[id].get("flying", false)
+	var is_new := not ropes.has(id)
 	ropes[id] = rope
+	# Sound: a lasso flies off, or a rope gets tied (or a lasso catches).
+	var flying: bool = rope.get("flying", false)
+	if flying and is_new:
+		Sfx.play("whoosh", _end_position(rope.b, true), -4.0)
+	elif not flying and (is_new or was_flying):
+		Sfx.play("snap", _end_position(rope.a, true), -3.0)
 	_next_id = maxi(_next_id, id + 1)
 
 
@@ -766,6 +774,7 @@ func _rpc_remove(id: int, snapped: bool) -> void:
 		var middle := (_end_position(rope.a, true) + _end_position(rope.b, true)) * 0.5
 		Effects.puff(middle, Tools.ROPE_COLOR.lightened(0.3), 0.6)
 		Effects.sparks(middle, Vector3.UP, 0.5)
+		Sfx.play("twang", middle)
 	ropes.erase(id)
 
 
