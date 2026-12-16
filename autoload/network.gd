@@ -6,7 +6,9 @@ extends Node
 ##
 ## Network model (keep this in mind for the whole project):
 ## - One player HOSTS. The host has peer id 1 and is the "server".
-## - Up to 3 others JOIN by IP address.
+## - Up to 3 others JOIN, either through Steam (a lobby and an invite, see
+##   autoload/steam_link.gd and scripts/net/link_peer.gd) or by IP address
+##   (ENet, for LAN play and for testing without Steam).
 ## - The host decides what exists (spawns players, and later the vehicle).
 ## - Each player moves their own character and tells everyone else where it is.
 
@@ -26,6 +28,8 @@ var last_message := ""
 ## Host: peers that have loaded the level (see main.gd), so it's safe to send
 ## them messages for nodes in it that aren't reliable (snapshots).
 var peers_with_level := {}
+## A Steam lobby to join after the scene reloads (an invite accepted mid-game).
+var pending_lobby := 0
 
 # --- Shared clock -----------------------------------------------------------
 # The host's clock is the "true" time. Clients estimate the difference
@@ -50,6 +54,8 @@ func _ready() -> void:
 	multiplayer.connected_to_server.connect(_on_connected_to_server)
 	multiplayer.connection_failed.connect(_on_connection_failed)
 	multiplayer.server_disconnected.connect(_on_server_disconnected)
+
+	SteamLink.member_left.connect(_on_link_member_left)
 
 	_clock_timer = Timer.new()
 	_clock_timer.one_shot = true
@@ -88,11 +94,42 @@ func join_game(address: String, port: int = DEFAULT_PORT) -> Error:
 	return OK
 
 
+## Host over a link (Steam, or the UDP test link) instead of ENet.
+func host_on_link(link: Object) -> Error:
+	peers_with_level.clear()
+	var peer := LinkPeer.new()
+	var err := peer.create_host(link)
+	if err != OK:
+		return err
+	multiplayer.multiplayer_peer = peer
+	_reset_clock()
+	_clock_has_sample = true
+	return OK
+
+
+## Join the host with this account number over a link.
+func join_on_link(link: Object, host_account: int) -> Error:
+	var peer := LinkPeer.new()
+	var err := peer.create_client(link, host_account)
+	if err != OK:
+		return err
+	multiplayer.multiplayer_peer = peer
+	_reset_clock()
+	return OK
+
+
+## Playing over Steam (so friends can be invited).
+func is_steam_game() -> bool:
+	return multiplayer.multiplayer_peer is LinkPeer \
+			and (multiplayer.multiplayer_peer as LinkPeer).link == SteamLink
+
+
 func leave_game() -> void:
 	_clock_timer.stop()
 	if multiplayer.multiplayer_peer:
 		multiplayer.multiplayer_peer.close()
 	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
+	SteamLink.leave_lobby()
 
 
 func is_online() -> bool:
@@ -135,6 +172,12 @@ func _on_connection_failed() -> void:
 func _on_server_disconnected() -> void:
 	leave_game()
 	server_disconnected.emit()
+
+
+func _on_link_member_left(account: int) -> void:
+	var peer := multiplayer.multiplayer_peer as LinkPeer
+	if peer:
+		peer.drop_account(account)
 
 
 # --- Clock sync -------------------------------------------------------------

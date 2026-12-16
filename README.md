@@ -261,18 +261,52 @@ Shortcut: in that same dialog, you can give each instance launch arguments so it
 - Instance 1: `-- --host --name Alice`
 - Instance 2: `-- --join 127.0.0.1 --name Bob`
 
-## Play with friends
+## Play online with Steam
+
+Friends join through a Steam invite. No IP addresses and no port forwarding: the traffic goes through Steam's relay
+servers. Steam needs the free **GodotSteam** addon. Without it, the game still works and offers only direct IP.
+
+**One-time setup**
+
+1. In the Godot editor, open the **AssetLib** tab at the top.
+2. Search for **GodotSteam** and pick **GodotSteam GDExtension** (the one for Godot 4.4 or newer, *not* the
+   "MultiplayerPeer" or "Server" versions).
+3. Click **Download**, then **Install**. It goes into `addons/godotsteam`.
+4. Restart the editor.
+5. Commit the `addons/godotsteam` folder so every copy of the project has it.
+
+**Playing**
+
+1. Steam must be running and signed in on each PC. You need two PCs and two Steam accounts that are friends.
+2. Start the game on both PCs. The menu should say "Signed in to Steam as ...".
+3. The host picks a level and clicks **Host online (Steam)**. The Steam overlay opens on the "invite friends" list.
+   In the game, **F1** opens it again.
+4. The friend accepts the invite from the Steam overlay (Shift+Tab) or chat, and lands in the game.
+
+Notes:
+- Until Bolt Buddies has its own Steamworks app, it uses Valve's test app **480 ("Spacewar")**. Steam shows you as
+  playing Spacewar. Because of that, an invite only works when the friend **already has the game open**. Steam would
+  start Spacewar instead of our game. With our own app ID (`APP_ID` in `autoload/steam_link.gd`) invites will also
+  start the game.
+- The lobby is friends-only and holds 4 players. Only lobby members can connect.
+- If someone's game crashes, the others notice after about 12 seconds.
+- Testing without Steam: `--link-id 7801 --link-host` and `--link-id 7802 --link-join 7801` run the same Steam code
+  path over a local stand-in (see `scripts/net/udp_link.gd`). `--no-steam` turns Steam off.
+
+## Play with friends (direct IP)
 
 - **Same network (LAN):** the host finds their local IP (for example `192.168.1.23`, from `ipconfig`) and friends join with it.
 - **Over the internet:** the host forwards **UDP port 7777** on their router, and friends join with the host's public IP.
   - The easier way is a virtual LAN tool (Tailscale, ZeroTier and similar), then use the LAN address.
-  - Steam lobbies can come later if there's time.
 - Windows Firewall will ask the host to allow Godot or the game the first time. Click allow.
 
 ## Project layout
 
 ```
 autoload/network.gd      Host/join, player join/leave events, shared clock (autoload "Network")
+autoload/steam_link.gd   Steam: sign-in, lobbies, invites, sending through Steam (autoload "SteamLink")
+scripts/net/link_peer.gd The network peer that carries the game over Steam (or the UDP test link)
+scripts/net/udp_link.gd  Local stand-in for Steam, for testing on one PC
 autoload/progress.gd     The crew's bank and unlocked parts, saved to disk (autoload "Progress")
 scenes/main.tscn         Test world, menu, player spawning
 scenes/player.tscn       Player character + MultiplayerSynchronizer
@@ -305,6 +339,9 @@ shaders/grid_ground.gdshader  Checkerboard ground
 
 ## How the networking works
 
+0. **Two ways to connect, same game.** ENet (direct IP) and Steam both give Godot a `MultiplayerPeer`. Steam's is
+   `LinkPeer`: clients send only to the host, and Godot passes messages between clients through the host. Nothing
+   else in the game knows which one is in use.
 1. **Host authority.** The host (peer id `1`) decides what exists. It spawns a `Player` node for every peer, and the
    `MultiplayerSpawner` copies those nodes to everyone else.
 2. **Player ownership.** Each player node is named after its owner's peer id. That owner moves it, and everyone else

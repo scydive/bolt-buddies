@@ -16,6 +16,12 @@ extends Node3D
 ##   --join <address>   join right away (e.g. --join 127.0.0.1)
 ##   --name <name>      player name
 ##   --level <id>       which level to host (see LEVELS), e.g. --level test
+##   --link-id <n>      play over the local UDP test link (stands in for
+##                      Steam) as account <n>, together with one of:
+##   --link-host        host on the test link
+##   --link-join <n>    join the test-link host with account <n>
+##   --link-loss <0..1> drop this share of unreliable test-link packets
+##   --no-steam         don't start Steam even if the addon is installed
 
 const PLAYER_SCENE := preload("res://scenes/player.tscn")
 ## The levels, in menu order. The first one is the default.
@@ -37,12 +43,18 @@ var level_index := -1
 @onready var banner: Label = $UI/Banner
 
 var _banner_left := 0.0
+## Keeps the UDP test link alive while it's in use.
+var _test_link: UdpLink
 var _results: ResultsScreen
 
 
 func _ready() -> void:
 	menu.host_pressed.connect(_host)
 	menu.join_pressed.connect(_join)
+	menu.steam_host_pressed.connect(_host_steam)
+	SteamLink.lobby_ready.connect(_on_lobby_ready)
+	SteamLink.lobby_failed.connect(_on_lobby_failed)
+	SteamLink.invite_accepted.connect(_on_invite_accepted)
 	var names: Array[String] = []
 	for info in LEVELS:
 		names.append(info.name)
@@ -69,6 +81,13 @@ func _ready() -> void:
 			_level().restart())
 	_results.next_level_pressed.connect(func() -> void: _go_to_level(_next_level_index()))
 	_handle_command_line()
+	# Started by Steam to join a friend, or accepted an invite mid-game.
+	var lobby := SteamLink.take_launch_lobby()
+	if Network.pending_lobby != 0:
+		lobby = Network.pending_lobby
+		Network.pending_lobby = 0
+	if lobby != 0:
+		_join_lobby(lobby)
 
 
 func _process(delta: float) -> void:
@@ -79,8 +98,9 @@ func _process(delta: float) -> void:
 		area_label.text = level.status_text() if level else ""
 	if hud_label.visible:
 		var role := "Host" if multiplayer.is_server() else "Client"
-		hud_label.text = "%s  |  Players: %d  |  Bank: $%d  |  WASD move/drive  Space jump/brake  Shift boost  |  E grab/drive/sit/buy  LMB place/throw  RMB take  Q rotate  |  R flip  T regroup  V view  1-3 tools" \
-				% [role, players.get_child_count(), Progress.bank]
+		var invite := "  |  F1 invite friends" if Network.is_steam_game() else ""
+		hud_label.text = "%s  |  Players: %d  |  Bank: $%d%s  |  WASD move/drive  Space jump/brake  Shift boost  |  E grab/drive/sit/buy  LMB place/throw  RMB take  Q rotate  |  R flip  T regroup  V view  1-3 tools" \
+				% [role, players.get_child_count(), Progress.bank, invite]
 
 
 func _host(port: int) -> void:
@@ -88,9 +108,61 @@ func _host(port: int) -> void:
 	if err != OK:
 		menu.set_status("Could not host on port %d: %s" % [port, error_string(err)])
 		return
+	_start_hosting()
+
+
+func _start_hosting() -> void:
 	_load_level(menu.level_index())
 	_enter_game()
 	_spawn_player(multiplayer.get_unique_id())
+
+
+# --- Steam --------------------------------------------------------------------
+
+func _host_steam() -> void:
+	menu.set_status("Creating a Steam lobby ...")
+	menu.set_busy(true)
+	SteamLink.create_lobby()
+
+
+func _join_lobby(lobby_id: int) -> void:
+	menu.set_status("Joining your friend's Steam lobby ...")
+	menu.set_busy(true)
+	SteamLink.join_lobby(lobby_id)
+
+
+func _on_lobby_ready(_lobby_id: int, is_owner: bool) -> void:
+	if is_owner:
+		var err := Network.host_on_link(SteamLink)
+		if err != OK:
+			_on_lobby_failed("Could not start hosting: %s" % error_string(err))
+			return
+		_start_hosting()
+		SteamLink.invite_friends() # Most likely the next thing they want.
+		return
+	var host := SteamLink.lobby_owner()
+	var err := Network.join_on_link(SteamLink, host)
+	if err != OK:
+		_on_lobby_failed("Could not connect: %s" % error_string(err))
+		return
+	menu.set_status("Connecting to %s ..." % SteamLink.name_of(host))
+
+
+func _on_lobby_failed(reason: String) -> void:
+	SteamLink.leave_lobby()
+	menu.set_status(reason)
+	menu.set_busy(false)
+
+
+## A friend's invite, accepted from the Steam overlay or friends list.
+func _on_invite_accepted(lobby_id: int) -> void:
+	if menu.visible and not Network.is_online():
+		_join_lobby(lobby_id)
+		return
+	# Already playing: leave, then join from a fresh scene.
+	Network.leave_game()
+	Network.pending_lobby = lobby_id
+	get_tree().reload_current_scene()
 
 
 func _join(address: String, port: int) -> void:
@@ -119,6 +191,11 @@ func _enter_game() -> void:
 
 
 func _input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo \
+			and event.physical_keycode == KEY_F1 and Network.is_steam_game():
+		SteamLink.invite_friends()
+		get_viewport().set_input_as_handled()
+		return
 	# Tab: show or hide the results again after finishing.
 	if event is InputEventKey and event.pressed and not event.echo \
 			and event.physical_keycode == KEY_TAB:
@@ -241,9 +318,33 @@ func _handle_command_line() -> void:
 		for i in LEVELS.size():
 			if LEVELS[i].id == args[level_arg + 1]:
 				menu.select_level(i)
+	var link_id := args.find("--link-id")
+	if link_id != -1 and link_id + 1 < args.size():
+		_start_test_link(args, args[link_id + 1].to_int())
+		return
 	if "--host" in args:
 		_host(Network.DEFAULT_PORT)
 	var join_index := args.find("--join")
 	if join_index != -1:
 		var address := args[join_index + 1] if join_index + 1 < args.size() else "127.0.0.1"
 		_join(address, Network.DEFAULT_PORT)
+
+
+## Play over the local UDP stand-in for Steam (see scripts/net/udp_link.gd).
+func _start_test_link(args: PackedStringArray, account: int) -> void:
+	var link := UdpLink.new()
+	if link.open(account) != OK:
+		menu.set_status("Test link: port %d is taken." % account)
+		return
+	var loss_at := args.find("--link-loss")
+	if loss_at != -1 and loss_at + 1 < args.size():
+		link.loss = args[loss_at + 1].to_float()
+	_test_link = link
+	if "--link-host" in args:
+		Network.host_on_link(link)
+		_start_hosting()
+	var join_at := args.find("--link-join")
+	if join_at != -1 and join_at + 1 < args.size():
+		Network.join_on_link(link, args[join_at + 1].to_int())
+		menu.set_status("Connecting over the test link ...")
+		menu.set_busy(true)

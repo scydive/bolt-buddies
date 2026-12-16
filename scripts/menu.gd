@@ -3,6 +3,8 @@ extends Control
 
 signal host_pressed(port: int)
 signal join_pressed(address: String, port: int)
+## Host a Steam lobby; friends join through Steam invites.
+signal steam_host_pressed
 
 @onready var name_edit: LineEdit = %NameEdit
 @onready var address_edit: LineEdit = %AddressEdit
@@ -12,21 +14,28 @@ signal join_pressed(address: String, port: int)
 @onready var status_label: Label = %StatusLabel
 
 var _level_select: OptionButton
+var _level_label: Label
+var _steam_button: Button
+var _steam_label: Label
 
 
 func _ready() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	if Network.player_name == "Player" and SteamLink.available:
+		Network.player_name = SteamLink.persona_name().left(name_edit.max_length)
 	name_edit.text = Network.player_name
 	port_edit.text = str(Network.DEFAULT_PORT)
 	# Which level to host (joining players play whatever the host picked).
 	var label := Label.new()
 	label.text = "Level (when hosting)"
+	_level_label = label
 	_level_select = OptionButton.new()
 	var buttons := host_button.get_parent()
 	buttons.add_sibling(label)
 	buttons.get_parent().move_child(label, buttons.get_index())
 	buttons.add_sibling(_level_select)
 	buttons.get_parent().move_child(_level_select, buttons.get_index())
+	_add_steam_section()
 	host_button.pressed.connect(_on_host)
 	join_button.pressed.connect(_on_join)
 
@@ -52,6 +61,39 @@ func level_index() -> int:
 func set_busy(busy: bool) -> void:
 	host_button.disabled = busy
 	join_button.disabled = busy
+	_steam_button.disabled = busy or not SteamLink.available
+
+
+## Online play through Steam, above the direct IP fields.
+func _add_steam_section() -> void:
+	var box := VBoxContainer.new()
+	_steam_button = Button.new()
+	_steam_button.text = "Host online (Steam)"
+	_steam_button.custom_minimum_size.y = 40
+	_steam_button.disabled = not SteamLink.available
+	_steam_button.pressed.connect(func() -> void:
+		_read_common()
+		steam_host_pressed.emit())
+	box.add_child(_steam_button)
+	_steam_label = Label.new()
+	_steam_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_steam_label.add_theme_font_size_override("font_size", 13)
+	_steam_label.modulate = Color(1, 1, 1, 0.7)
+	_steam_label.text = SteamLink.status_text
+	if SteamLink.available:
+		_steam_label.text += " Friends join through your Steam invite (F1 in game)."
+	box.add_child(_steam_label)
+	var direct := Label.new()
+	direct.text = "Direct connection (LAN or IP)"
+	direct.add_theme_font_size_override("font_size", 13)
+	box.add_child(HSeparator.new())
+	box.add_child(direct)
+	var vbox := name_edit.get_parent()
+	vbox.add_child(box)
+	vbox.move_child(box, address_edit.get_index() - 1)
+	# The level choice is for both kinds of hosting: above them both.
+	vbox.move_child(_level_label, box.get_index())
+	vbox.move_child(_level_select, box.get_index())
 
 
 func _read_common() -> int:
