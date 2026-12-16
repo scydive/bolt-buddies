@@ -20,7 +20,7 @@ class_name Parts
 ## to manage yet.
 
 ## New types go at the end: the numbers are saved and sent over the network.
-enum Type { BLOCK, WHEEL, RAMP, BOOSTER, PANEL, BIG_WHEEL, TURBO, WINCH }
+enum Type { BLOCK, WHEEL, RAMP, BOOSTER, PANEL, BIG_WHEEL, TURBO, WINCH, HITCH }
 
 const CELL_SIZE := 1.0
 ## Where the centre of cell (0, 0, 0) is, in the vehicle's space (on the bed).
@@ -35,6 +35,7 @@ const NAMES := {
 	Type.BIG_WHEEL: "Big Wheel",
 	Type.TURBO: "Turbo Booster",
 	Type.WINCH: "Winch",
+	Type.HITCH: "Tow Hitch",
 }
 ## What unlocking a part costs from the crew's bank ($). Missing: free from the start.
 const PRICES := {
@@ -42,6 +43,7 @@ const PRICES := {
 	Type.BIG_WHEEL: 75,
 	Type.TURBO: 120,
 	Type.WINCH: 90,
+	Type.HITCH: 60,
 }
 ## Mass added to the vehicle per part (kg).
 const MASS := {
@@ -53,6 +55,7 @@ const MASS := {
 	Type.BIG_WHEEL: 30.0,
 	Type.TURBO: 25.0,
 	Type.WINCH: 20.0,
+	Type.HITCH: 10.0,
 }
 const COLORS := {
 	Type.BLOCK: Color(0.35, 0.55, 0.85),
@@ -63,6 +66,7 @@ const COLORS := {
 	Type.BIG_WHEEL: Color(0.12, 0.13, 0.16),
 	Type.TURBO: Color(0.6, 0.3, 0.9),
 	Type.WINCH: Color(0.95, 0.75, 0.15),
+	Type.HITCH: Color(0.35, 0.36, 0.4),
 }
 
 const CHUNK_SIZE := 0.5
@@ -77,6 +81,7 @@ const FULL_CHUNKS := {
 	Type.BIG_WHEEL: 0x3F,
 	Type.TURBO: 0x0F,
 	Type.WINCH: 0x0F,
+	Type.HITCH: 0x0F,
 }
 ## With fewer chunks than this left, the rest of the part breaks off.
 const MIN_CHUNKS := {
@@ -88,6 +93,7 @@ const MIN_CHUNKS := {
 	Type.BIG_WHEEL: 1,
 	Type.TURBO: 1,
 	Type.WINCH: 1,
+	Type.HITCH: 1,
 }
 ## How round the outside edges of blocks are (m).
 const BLOCK_ROUNDING := 0.12
@@ -104,6 +110,9 @@ const TURBO_FORCE := 9000.0
 const TURBO_MAX_SPEED := 30.0
 ## Where a rope tied to a winch goes: the top of its drum (in the part's space).
 const WINCH_DRUM := Vector3(0.0, 0.05, 0.0)
+## A tow hitch's ball sticks out of its cell's -Z side, low down (in the part's
+## space). A trailer's coupler goes onto it.
+const HITCH_BALL := Vector3(0.0, -0.02, -0.6)
 ## A panel is a thin wall on one side of its cell (the side its -Z faces).
 const PANEL_THICKNESS := 0.25
 
@@ -211,6 +220,8 @@ static func build(type: Type, cell: Vector3i, rotation_steps: int, chunks := -1)
 			_build_wheel(result, type, missing, cell, placement)
 		Type.WINCH:
 			_build_winch(result, missing, cell, placement)
+		Type.HITCH:
+			_build_hitch(result, missing, cell, placement)
 		Type.PANEL:
 			var look := Node3D.new()
 			visual.add_child(look)
@@ -310,6 +321,27 @@ static func _build_winch(result: Dictionary, missing: int, cell: Vector3i,
 	_batter(look, missing, cell)
 	result.shapes.append(_shape(_box_shape(Vector3(0.9, 0.55, 0.8)),
 			placement * Transform3D(Basis(), Vector3(0, -0.22, 0))))
+
+
+## A tow hitch: a plate, a bar sticking out the back (-Z) and a ball on top of its end.
+static func _build_hitch(result: Dictionary, missing: int, cell: Vector3i,
+		placement: Transform3D) -> void:
+	var look := Node3D.new()
+	result.visual.add_child(look)
+	var color := _battered_color(COLORS[Type.HITCH], missing)
+	# Kept high: hanging low, it'd catch on logs and rocks (and get knocked off).
+	var plate := _mesh(_box_mesh(Vector3(0.6, 0.35, 0.15)), color)
+	plate.position = Vector3(0, -0.05, -0.2)
+	look.add_child(plate)
+	var bar := _mesh(_box_mesh(Vector3(0.16, 0.1, 0.5)), color.darkened(0.2))
+	bar.position = Vector3(0, -0.12, -0.42)
+	look.add_child(bar)
+	var ball := _mesh(_sphere_mesh(0.1), Color(0.8, 0.8, 0.85))
+	ball.position = HITCH_BALL
+	look.add_child(ball)
+	_batter(look, missing, cell)
+	result.shapes.append(_shape(_box_shape(Vector3(0.6, 0.3, 0.3)),
+			placement * Transform3D(Basis(), Vector3(0, -0.05, -0.25))))
 
 
 static func _build_wheel(result: Dictionary, type: Type, missing: int, cell: Vector3i,

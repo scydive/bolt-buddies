@@ -1,0 +1,189 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/vehicle.gd" id="1_vehicle"]
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_bed"]
+size = Vector3(3, 0.4, 3)
+
+[sub_resource type="BoxMesh" id="BoxMesh_bed"]
+size = Vector3(3, 0.4, 3)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_bed"]
+albedo_color = Color(0.3, 0.62, 0.75, 1)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_rail_side"]
+size = Vector3(0.1, 0.4, 3)
+
+[sub_resource type="BoxMesh" id="BoxMesh_rail_side"]
+size = Vector3(0.1, 0.4, 3)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_rail_end"]
+size = Vector3(3.2, 0.4, 0.1)
+
+[sub_resource type="BoxMesh" id="BoxMesh_rail_end"]
+size = Vector3(3.2, 0.4, 0.1)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_tongue"]
+size = Vector3(0.3, 0.2, 1.4)
+
+[sub_resource type="BoxMesh" id="BoxMesh_tongue"]
+size = Vector3(0.2, 0.15, 1.4)
+
+[sub_resource type="BoxMesh" id="BoxMesh_coupler"]
+size = Vector3(0.26, 0.18, 0.32)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_stand"]
+size = Vector3(0.2, 0.3, 0.2)
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_stand"]
+top_radius = 0.04
+bottom_radius = 0.04
+height = 0.35
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_foot"]
+top_radius = 0.1
+bottom_radius = 0.1
+height = 0.04
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_dark"]
+albedo_color = Color(0.12, 0.13, 0.16, 1)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_metal"]
+albedo_color = Color(0.35, 0.36, 0.4, 1)
+metallic = 0.6
+roughness = 0.45
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_wheel"]
+top_radius = 0.5
+bottom_radius = 0.5
+height = 0.35
+
+[node name="Trailer" type="VehicleBody3D"]
+collision_layer = 8
+collision_mask = 1
+mass = 150.0
+center_of_mass_mode = 1
+center_of_mass = Vector3(0, -0.4, 0.25)
+freeze_mode = 1
+script = ExtResource("1_vehicle")
+is_trailer = true
+base_mass = 150.0
+coupler_point = Vector3(0, -0.32, 2.75)
+build_min = Vector3i(-3, -2, -4)
+build_max = Vector3i(3, 3, 1)
+bed_half_length = 1
+
+[node name="BedShape" type="CollisionShape3D" parent="."]
+shape = SubResource("BoxShape3D_bed")
+
+[node name="BedMesh" type="MeshInstance3D" parent="."]
+mesh = SubResource("BoxMesh_bed")
+surface_material_override/0 = SubResource("StandardMaterial3D_bed")
+
+[node name="RailLeftShape" type="CollisionShape3D" parent="."]
+position = Vector3(1.55, 0.4, 0)
+shape = SubResource("BoxShape3D_rail_side")
+
+[node name="RailLeft" type="MeshInstance3D" parent="."]
+position = Vector3(1.55, 0.4, 0)
+mesh = SubResource("BoxMesh_rail_side")
+surface_material_override/0 = SubResource("StandardMaterial3D_metal")
+
+[node name="RailRightShape" type="CollisionShape3D" parent="."]
+position = Vector3(-1.55, 0.4, 0)
+shape = SubResource("BoxShape3D_rail_side")
+
+[node name="RailRight" type="MeshInstance3D" parent="."]
+position = Vector3(-1.55, 0.4, 0)
+mesh = SubResource("BoxMesh_rail_side")
+surface_material_override/0 = SubResource("StandardMaterial3D_metal")
+
+[node name="RailBackShape" type="CollisionShape3D" parent="."]
+position = Vector3(0, 0.4, -1.55)
+shape = SubResource("BoxShape3D_rail_end")
+
+[node name="RailBack" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0.4, -1.55)
+mesh = SubResource("BoxMesh_rail_end")
+surface_material_override/0 = SubResource("StandardMaterial3D_metal")
+
+[node name="RailFrontShape" type="CollisionShape3D" parent="."]
+position = Vector3(0, 0.4, 1.55)
+shape = SubResource("BoxShape3D_rail_end")
+
+[node name="RailFront" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0.4, 1.55)
+mesh = SubResource("BoxMesh_rail_end")
+surface_material_override/0 = SubResource("StandardMaterial3D_metal")
+
+[node name="TongueShape" type="CollisionShape3D" parent="."]
+position = Vector3(0, -0.3, 2.15)
+shape = SubResource("BoxShape3D_tongue")
+
+[node name="TongueMesh" type="MeshInstance3D" parent="."]
+position = Vector3(0, -0.3, 2.15)
+mesh = SubResource("BoxMesh_tongue")
+surface_material_override/0 = SubResource("StandardMaterial3D_metal")
+
+[node name="Coupler" type="MeshInstance3D" parent="."]
+position = Vector3(0, -0.23, 2.75)
+mesh = SubResource("BoxMesh_coupler")
+surface_material_override/0 = SubResource("StandardMaterial3D_dark")
+
+[node name="StandShape" type="CollisionShape3D" parent="."]
+position = Vector3(0, -0.6, 2.4)
+shape = SubResource("BoxShape3D_stand")
+
+[node name="Stand" type="MeshInstance3D" parent="."]
+position = Vector3(0, -0.55, 2.4)
+mesh = SubResource("CylinderMesh_stand")
+surface_material_override/0 = SubResource("StandardMaterial3D_metal")
+
+[node name="Foot" type="MeshInstance3D" parent="."]
+position = Vector3(0, -0.73, 2.4)
+mesh = SubResource("CylinderMesh_foot")
+surface_material_override/0 = SubResource("StandardMaterial3D_metal")
+
+[node name="WheelLeft" type="VehicleWheel3D" parent="."]
+position = Vector3(1.6, -0.1, 0)
+wheel_roll_influence = 0.3
+wheel_radius = 0.5
+wheel_rest_length = 0.3
+wheel_friction_slip = 2.5
+suspension_travel = 0.3
+suspension_stiffness = 40.0
+suspension_max_force = 12000.0
+damping_compression = 2.0
+damping_relaxation = 2.5
+
+[node name="Mesh" type="MeshInstance3D" parent="WheelLeft"]
+rotation_degrees = Vector3(0, 0, 90)
+mesh = SubResource("CylinderMesh_wheel")
+surface_material_override/0 = SubResource("StandardMaterial3D_dark")
+
+[node name="WheelRight" type="VehicleWheel3D" parent="."]
+position = Vector3(-1.6, -0.1, 0)
+wheel_roll_influence = 0.3
+wheel_radius = 0.5
+wheel_rest_length = 0.3
+wheel_friction_slip = 2.5
+suspension_travel = 0.3
+suspension_stiffness = 40.0
+suspension_max_force = 12000.0
+damping_compression = 2.0
+damping_relaxation = 2.5
+
+[node name="Mesh" type="MeshInstance3D" parent="WheelRight"]
+rotation_degrees = Vector3(0, 0, 90)
+mesh = SubResource("CylinderMesh_wheel")
+surface_material_override/0 = SubResource("StandardMaterial3D_dark")
+
+[node name="DriverSeat" type="Marker3D" parent="."]
+position = Vector3(0, 0.2, 0)
+
+[node name="Prompt" type="Label3D" parent="DriverSeat"]
+visible = false
+text = ""
+
+[node name="ExitPoint" type="Marker3D" parent="."]
+position = Vector3(2.5, 0.3, 0)

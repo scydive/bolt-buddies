@@ -146,12 +146,16 @@ func _try_take(peer_id: int, type: int) -> void:
 
 
 func _try_repair() -> void:
-	var vehicle := get_tree().get_first_node_in_group("vehicles") as Vehicle
-	if repairs_left <= 0 or vehicle == null or not vehicle.is_damaged() \
-			or vehicle.global_position.distance_to(global_position) > REPAIR_REACH:
+	# Everything parked close by gets fixed (the vehicle and the trailer), for one use.
+	var fixing: Array[Vehicle] = []
+	for vehicle: Vehicle in get_tree().get_nodes_in_group("vehicles"):
+		if vehicle.is_damaged() and vehicle.global_position.distance_to(global_position) <= REPAIR_REACH:
+			fixing.append(vehicle)
+	if repairs_left <= 0 or fixing.is_empty():
 		return
 	repairs_left -= 1
-	vehicle.repair()
+	for vehicle in fixing:
+		vehicle.repair()
 	_rpc_counts.rpc(_counts_list(), repairs_left)
 	_rpc_repaired.rpc()
 
@@ -186,7 +190,7 @@ func _counts_list() -> Array:
 func _refresh() -> void:
 	if is_toolbox():
 		_sign.text = "TOOLBOX\n%d repair%s left" % [repairs_left, "" if repairs_left == 1 else "s"]
-		var vehicle := get_tree().get_first_node_in_group("vehicles") as Vehicle
+		var vehicle := Vehicle.main(get_tree())
 		if repairs_left <= 0:
 			_prompt.text = "Toolbox (empty)"
 		elif vehicle and not vehicle.is_damaged():
@@ -294,6 +298,6 @@ func _rpc_given(type: int) -> void:
 @rpc("authority", "call_local", "reliable")
 func _rpc_repaired() -> void:
 	Effects.confetti(global_position + Vector3.UP * 1.2)
-	var vehicle := get_tree().get_first_node_in_group("vehicles") as Vehicle
+	var vehicle := Vehicle.main(get_tree())
 	if vehicle:
 		Effects.puff(vehicle.frame_transform.origin + Vector3.UP, Color(1, 1, 1), 1.5)

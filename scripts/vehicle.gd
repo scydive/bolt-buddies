@@ -22,6 +22,13 @@ extends VehicleBody3D
 ## they fly off as debris. A part that's mostly gone falls off whole.
 ##
 ## Forward is +Z (Godot's VehicleBody3D convention).
+##
+## Trailer: the same script with is_trailer on (scenes/trailer.tscn). It has no
+## driver seat and no engine; you build on it like on the vehicle. Back the
+## vehicle's Tow Hitch up to its coupler and press E there: the host joins the
+## two bodies with a ball joint (_couple()). A coupled trailer comes along when
+## the vehicle is put somewhere else (checkpoint, regroup, flip), its riders and
+## loot count as on board, and its boosters fire with the vehicle's.
 
 const MAX_ENGINE_FORCE := 1100.0
 ## The engine stops pushing above this speed (m/s).
@@ -80,10 +87,28 @@ const AIR_LEVELING := 6.0
 const AIR_SPIN_DAMPING := 3.0
 ## How fast a winch reels rope in or lets it out (m/s).
 const WINCH_SPEED := 1.6
+## A trailer's coupler hitches onto a ball at most this far away (m), and a
+## player must be this close to the coupler to hitch or unhitch it.
+const HITCH_SNAP := 1.2
+const HITCH_REACH := 2.5
+## An uncoupled trailer keeps its brakes on, so it doesn't roll away.
+const PARKED_BRAKE := 4.0
 ## How close to a winch's drum a player must stand to crank it (m).
 const WINCH_REACH := 2.2
 ## A crank stops if no word from the player for this long (s).
 const CRANK_TIMEOUT := 0.25
+
+## A trailer (see the top): no seat, no engine, a smaller bed.
+@export var is_trailer := false
+## Mass with no parts on it (kg).
+@export var base_mass := BASE_MASS
+## Trailer: where its coupler (the cup that goes on a hitch ball) is, in its own space.
+@export var coupler_point := Vector3(0, -0.32, 2.75)
+## How far out from the bed you can build (in cells), and how far the bed goes
+## along Z from the middle (cells; it's 3 wide).
+@export var build_min := BUILD_MIN
+@export var build_max := BUILD_MAX
+@export var bed_half_length := 2
 
 ## Peer id of the driver, or 0 when the seat is free. Decided by the host.
 var driver_id := 0
@@ -101,6 +126,13 @@ var frame_velocity := Vector3.ZERO
 var parts := {}
 ## Are the boosters firing? (Host: from the driver. Clients: from snapshots.)
 var boosting := false
+## Vehicle: the trailer coupled to us. Trailer: the vehicle we're coupled to.
+## (Every machine; the host decides.)
+var trailer: Vehicle = null
+var towed_by: Vehicle = null
+## Host: the ball joint to our trailer, and the hitch it's on.
+var _joint: PinJoint3D = null
+var _hitch_cell := Vector3i.ZERO
 
 ## Something hit hard (every machine; for camera shake). `strength` is about
 ## 0.5 for a bump and 1 or more for a crash. `at` is in world space.
@@ -145,7 +177,7 @@ func _ready() -> void:
 	_blocks_mesh.material_override = material
 	add_child(_blocks_mesh)
 	seat_prompt.visible = false
-	mass = BASE_MASS
+	mass = base_mass
 	Network.player_left.connect(_on_player_left)
 	Network.player_joined.connect(_on_player_joined)
 
@@ -187,7 +219,170 @@ func exit_transform() -> Transform3D:
 
 
 func can_reach_seat(position_: Vector3) -> bool:
-	return driver_id == 0 and position_.distance_to(seat_transform().origin) < SEAT_REACH
+	return not is_trailer and driver_id == 0 and position_.distance_to(seat_transform().origin) < SEAT_REACH
+
+
+## The crew's vehicle (not the trailer), or null.
+static func main(tree: SceneTree) -> Vehicle:
+	for vehicle: Vehicle in tree.get_nodes_in_group("vehicles"):
+		if not vehicle.is_trailer:
+			return vehicle
+	return null
+
+
+## The crew's trailer, or null.
+static func find_trailer(tree: SceneTree) -> Vehicle:
+	for vehicle: Vehicle in tree.get_nodes_in_group("vehicles"):
+		if vehicle.is_trailer:
+			return vehicle
+	return null
+
+
+# --- Tow hitch and trailer ---------------------------------------------------
+
+## Trailer: where the coupler is (world, as shown this frame).
+func coupler_position() -> Vector3:
+	return get_global_transform_interpolated() * coupler_point
+
+
+## Vehicle: where the ball of the hitch in `cell` is, in our own space.
+func hitch_ball_local(cell: Vector3i) -> Vector3:
+	return Parts.cell_to_local(cell) + Parts.rotation_basis(parts[cell].rot) * Parts.HITCH_BALL
+
+
+## Vehicle: the hitch whose ball is nearest `world_position` within `reach`
+## (its cell), or null.
+func hitch_near(world_position: Vector3, reach: float) -> Variant:
+	var best: Variant = null
+	var best_distance := reach
+	for cell: Vector3i in parts:
+		if parts[cell].type != Parts.Type.HITCH:
+			continue
+		var distance := (frame_transform * hitch_ball_local(cell)).distance_to(world_position)
+		if distance < best_distance:
+			best_distance = distance
+			best = cell
+	return best
+
+
+## Trailer: hitch up (or unhitch, if coupled). Anyone standing by the coupler may ask.
+func request_hitch() -> void:
+	if multiplayer.is_server():
+		_try_hitch(multiplayer.get_unique_id())
+	else:
+		_rpc_request_hitch.rpc_id(1)
+
+
+## Trailer: is there a hitch ball close enough to couple to? (For the prompt.)
+func can_hitch() -> bool:
+	if towed_by:
+		return true
+	var vehicle := Vehicle.main(get_tree())
+	return vehicle != null and vehicle.hitch_near(frame_transform * coupler_point, HITCH_SNAP) != null
+
+
+## Vehicle: where a trailer coupled to the hitch in `cell` goes, straight behind
+## us, if we stood at `at`.
+func trailer_transform_behind(at: Transform3D, a_trailer: Vehicle, cell: Variant) -> Transform3D:
+	var ball := at * (hitch_ball_local(cell) if cell != null and parts.has(cell) else Vector3(0, -0.32, -3.5))
+	var facing := at.basis.orthonormalized()
+	return Transform3D(facing, ball - facing * a_trailer.coupler_point + Vector3.UP * 0.05)
+
+
+func _try_hitch(peer_id: int) -> void:
+	if not is_trailer:
+		return
+	var players := get_tree().current_scene.get_node_or_null("Players")
+	var player := players.get_node_or_null(str(peer_id)) as Node3D if players else null
+	var coupler := frame_transform * coupler_point
+	if player == null or player.global_position.distance_to(coupler) > HITCH_REACH + 1.5:
+		return
+	if towed_by:
+		towed_by._uncouple()
+		return
+	var vehicle := Vehicle.main(get_tree())
+	if vehicle == null:
+		return
+	var cell: Variant = vehicle.hitch_near(coupler, HITCH_SNAP)
+	if cell != null:
+		vehicle._couple(self, cell)
+
+
+## Host: join `a_trailer` to the hitch in `cell`: slide its coupler onto the
+## ball, then a ball joint holds them together.
+func _couple(a_trailer: Vehicle, cell: Vector3i) -> void:
+	# The live transforms, not frame_transform: either body may have just been moved.
+	var ball := global_transform * hitch_ball_local(cell)
+	var shift := ball - a_trailer.global_transform * a_trailer.coupler_point
+	a_trailer._teleport(Transform3D(a_trailer.global_basis, a_trailer.global_position + shift))
+	_hitch_cell = cell
+	_make_joint(a_trailer)
+	_rpc_coupled.rpc(str(a_trailer.get_path()))
+
+
+func _make_joint(a_trailer: Vehicle) -> void:
+	if _joint:
+		_joint.free() # Right away: the old one would pull the trailer back to where it was.
+	_joint = PinJoint3D.new()
+	_joint.name = "Hitch"
+	add_child(_joint)
+	_joint.global_position = global_transform * hitch_ball_local(_hitch_cell)
+	_joint.node_a = _joint.get_path_to(self)
+	_joint.node_b = _joint.get_path_to(a_trailer)
+
+
+func _uncouple() -> void:
+	if _joint:
+		_joint.free()
+		_joint = null
+	_rpc_coupled.rpc("")
+
+
+## Everyone: which trailer is coupled to us ("" for none).
+@rpc("authority", "call_local", "reliable")
+func _rpc_coupled(trailer_path: String) -> void:
+	var was := trailer
+	if was:
+		was.towed_by = null
+	trailer = get_node_or_null(trailer_path) as Vehicle if trailer_path != "" else null
+	if trailer:
+		trailer.towed_by = self
+		trailer._fold_stand(true)
+	if was and was != trailer:
+		was._fold_stand(false)
+	var at := trailer.coupler_position() if trailer else (was.coupler_position() if was else Vector3.ZERO)
+	if trailer or was:
+		Effects.sparks(at, Vector3.UP, 0.4)
+		Effects.puff(at, Color(0.8, 0.8, 0.8), 0.4)
+
+
+## Trailer: fold the parking stand up while towed so it can't snag on logs and
+## rocks; put it down again when parked.
+func _fold_stand(folded: bool) -> void:
+	var shape := get_node_or_null("StandShape") as CollisionShape3D
+	if shape:
+		shape.set_deferred("disabled", folded)
+	for name_ in ["Stand", "Foot"]:
+		var mesh := get_node_or_null(name_) as Node3D
+		if mesh:
+			mesh.visible = not folded
+	if walkable:
+		_rebuild_walkable.call_deferred() # After the shape's disabled flag has changed.
+
+
+## Host: put the trailer coupled to us back behind us after we were moved.
+func _bring_trailer() -> void:
+	if trailer == null or not multiplayer.is_server():
+		return
+	trailer._teleport(trailer_transform_behind(global_transform, trailer, _hitch_cell))
+	_make_joint(trailer)
+
+
+## Host: the hitch we tow with broke off or was taken off: let go of the trailer.
+func _check_hitch() -> void:
+	if trailer and multiplayer.is_server() \
+			and (not parts.has(_hitch_cell) or parts[_hitch_cell].type != Parts.Type.HITCH):
+		_uncouple()
 
 
 func show_seat_prompt(visible_: bool) -> void:
@@ -322,9 +517,9 @@ func spin_winch(point: Vector3, rope_change: float) -> void:
 ## Can a part go in this cell? It must be empty, inside the build area, and
 ## touching the bed or another part. (The host checks again before placing.)
 func can_place(cell: Vector3i) -> bool:
-	if parts.has(cell) or cell in RESERVED_CELLS or _is_bed_cell(cell):
+	if parts.has(cell) or (cell in RESERVED_CELLS and not is_trailer) or _is_bed_cell(cell):
 		return false
-	if cell != cell.clamp(BUILD_MIN, BUILD_MAX):
+	if cell != cell.clamp(build_min, build_max):
 		return false
 	for offset in NEIGHBOURS:
 		if parts.has(cell + offset) or _is_bed_cell(cell + offset):
@@ -337,8 +532,8 @@ func can_place(cell: Vector3i) -> bool:
 func holds(world_position: Vector3) -> bool:
 	var local := frame_transform.affine_inverse() * world_position
 	var cell := (local - Parts.GRID_ORIGIN) / Parts.CELL_SIZE
-	var low := Vector3(BUILD_MIN) - Vector3.ONE * 0.5
-	var high := Vector3(BUILD_MAX) + Vector3.ONE * 0.5
+	var low := Vector3(build_min) - Vector3.ONE * 0.5
+	var high := Vector3(build_max) + Vector3.ONE * 0.5
 	# The bed's top is at cell height -0.5: lower than that is the ground around us.
 	return cell.x >= low.x and cell.y >= -0.75 and cell.z >= low.z \
 			and cell.x <= high.x and cell.y <= high.y and cell.z <= high.z
@@ -363,13 +558,16 @@ func request_take(cell: Vector3i) -> void:
 		_rpc_request_take.rpc_id(1, cell)
 
 
-static func _is_bed_cell(cell: Vector3i) -> bool:
-	return cell.y == -1 and absi(cell.x) <= 1 and absi(cell.z) <= 2
+func _is_bed_cell(cell: Vector3i) -> bool:
+	return cell.y == -1 and absi(cell.x) <= 1 and absi(cell.z) <= bed_half_length
 
 
 # --- Host: simulation -------------------------------------------------------
 
 func _simulate(delta: float) -> void:
+	if is_trailer:
+		_simulate_trailer(delta)
+		return
 	_input_age += delta
 	if driver_id == 0 or _input_age > INPUT_TIMEOUT:
 		_throttle = 0.0
@@ -397,18 +595,10 @@ func _simulate(delta: float) -> void:
 	if _handbrake:
 		brake = HANDBRAKE_FORCE
 
-	boosting = _boost and (_has_part(Parts.Type.BOOSTER) or _has_part(Parts.Type.TURBO))
+	boosting = _boost and (_has_part(Parts.Type.BOOSTER) or _has_part(Parts.Type.TURBO)
+			or (trailer != null and (trailer._has_part(Parts.Type.BOOSTER) or trailer._has_part(Parts.Type.TURBO))))
 	if boosting:
-		var speed := linear_velocity.length()
-		for cell: Vector3i in parts:
-			var part: Dictionary = parts[cell]
-			# Above its top speed a booster's flame still shows, but it stops pushing.
-			if not Parts.is_thruster(part.type) or speed >= Parts.thrust_max_speed(part.type):
-				continue
-			# Boosters push along their own +Z, from where they're mounted.
-			var push := Parts.rotation_basis(part.rot) * Vector3.BACK
-			apply_force(global_basis * push * Parts.thrust(part.type),
-					global_basis * Parts.cell_to_local(cell))
+		_fire_thrusters()
 
 	_turn_winches(delta)
 
@@ -417,6 +607,37 @@ func _simulate(delta: float) -> void:
 
 	if global_position.y < FALL_RESET_HEIGHT:
 		_teleport(respawn_transform)
+
+
+## Host: every booster pushes (along its own +Z, from where it's mounted).
+## Above its top speed a booster's flame still shows, but it stops pushing.
+func _fire_thrusters() -> void:
+	var speed := linear_velocity.length()
+	for cell: Vector3i in parts:
+		var part: Dictionary = parts[cell]
+		if not Parts.is_thruster(part.type) or speed >= Parts.thrust_max_speed(part.type):
+			continue
+		var push := Parts.rotation_basis(part.rot) * Vector3.BACK
+		apply_force(global_basis * push * Parts.thrust(part.type),
+				global_basis * Parts.cell_to_local(cell))
+
+
+## Host: a trailer rolls freely behind the vehicle, or stands with its brakes on.
+func _simulate_trailer(delta: float) -> void:
+	engine_force = 0.0
+	steering = 0.0
+	brake = 0.0 if towed_by else PARKED_BRAKE
+	boosting = towed_by != null and towed_by.boosting
+	if boosting:
+		_fire_thrusters()
+	_check_for_crash(delta)
+	if global_position.y < FALL_RESET_HEIGHT:
+		var vehicle := Vehicle.main(get_tree())
+		if towed_by:
+			towed_by._teleport(towed_by.respawn_transform) # The whole rig goes back.
+		elif vehicle:
+			_teleport(vehicle.trailer_transform_behind(vehicle.respawn_transform, self, null)
+					* Transform3D(Basis(), Vector3(0, 0, -2)))
 
 
 ## Host: is any wheel on the ground?
@@ -620,6 +841,9 @@ func _try_exit(peer_id: int) -> void:
 
 
 func _reset_upright() -> void:
+	if towed_by: # Flip the whole rig: the vehicle brings us along.
+		towed_by._reset_upright()
+		return
 	var forward := global_basis.z
 	var yaw := atan2(forward.x, forward.z)
 	_teleport(Transform3D(Basis(Vector3.UP, yaw), global_position + Vector3.UP * 1.5))
@@ -633,6 +857,7 @@ func _teleport(target: Transform3D) -> void:
 	_crash_cooldown = CRASH_COOLDOWN # A teleport isn't a crash.
 	_bump_cooldown = CRASH_COOLDOWN
 	reset_physics_interpolation()
+	_bring_trailer()
 
 
 func _on_player_left(peer_id: int) -> void:
@@ -641,6 +866,8 @@ func _on_player_left(peer_id: int) -> void:
 
 ## Host: someone joined, send them everything that's built so far.
 func _on_player_joined(peer_id: int) -> void:
+	if trailer and multiplayer.is_server():
+		_rpc_coupled.rpc_id(peer_id, str(trailer.get_path()))
 	var list := []
 	for cell: Vector3i in parts:
 		list.append([cell, parts[cell].type, parts[cell].rot, parts[cell].chunks])
@@ -703,6 +930,9 @@ func _add_part(cell: Vector3i, type: int, rotation_steps: int, chunks: int) -> v
 	for shape: CollisionShape3D in built.shapes:
 		add_child(shape)
 	if built.wheel:
+		if is_trailer: # Trailer wheels just roll along.
+			built.wheel.use_as_steering = false
+			built.wheel.use_as_traction = false
 		add_child(built.wheel)
 	parts[cell] = {type = type, rot = rotation_steps, chunks = chunks, visual = built.visual,
 			shapes = built.shapes, wheel = built.wheel, flame = built.flame, trail = built.trail}
@@ -783,7 +1013,7 @@ func _remove_part_nodes(cell: Vector3i) -> void:
 
 
 func _on_parts_changed() -> void:
-	var total := BASE_MASS
+	var total := base_mass
 	var block_chunks := {}
 	for cell: Vector3i in parts:
 		var part: Dictionary = parts[cell]
@@ -795,6 +1025,7 @@ func _on_parts_changed() -> void:
 				if part.chunks & (1 << i):
 					block_chunks[Parts.chunk_grid_cell(cell, part.rot, i)] = true
 	mass = total
+	_check_hitch()
 	_blocks_mesh.mesh = Parts.build_block_mesh(block_chunks, Parts.GRID_ORIGIN) \
 			if not block_chunks.is_empty() else null
 	_rebuild_walkable()
@@ -839,6 +1070,11 @@ static func _hermite(p0: Vector3, m0: Vector3, p1: Vector3, m1: Vector3, f: floa
 
 
 # --- Network: clients -> host -----------------------------------------------
+
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_request_hitch() -> void:
+	_try_hitch(multiplayer.get_remote_sender_id())
+
 
 @rpc("any_peer", "call_remote", "reliable")
 func _rpc_request_enter() -> void:

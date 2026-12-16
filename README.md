@@ -185,6 +185,24 @@ Your Godot .NET build opens this project fine; GDScript works in both builds.
   length plus 3 m). So you can also tow a chest to the finish, if the rope survives the jumps.
 - The cargo grip lets go of loot a rope is pulling, so a rope can pull it along the bed.
 
+**Tow hitch and trailer**
+- A **trailer** waits in the garage (the blue bed with a tongue): a 3 x 3 bed on two wheels, with low side boards
+  that keep loot from sliding off when you boost away (big bumps can still bounce it out). Build on it like on the
+  vehicle (blocks, panels, wheels, boosters...), and ride on it. Its parking stand folds up while it's towed.
+- **Tow Hitch** ($60, garage bin): a part with a ball sticking out of its back. Put it behind the bed (for example
+  the middle cell right behind it, where the first Booster usually goes) facing backwards.
+- Back the vehicle up until the hitch ball is close to the trailer's coupler (the dark cap at the end of its tongue).
+  Stand by the coupler and press **E** to hitch up; **E** there again unhitches. The prompt tells you when the ball is
+  close enough.
+- A hitched trailer rolls along behind (it jackknifes, flips and bounces, it's a trailer), and:
+  - loot on it counts as on board, and so do players riding it;
+  - its boosters fire when the driver boosts;
+  - it comes along when the vehicle is put back at a checkpoint, regrouped (**T**) or flipped (**R**), with its
+    loot, straightened out behind the vehicle.
+- An unhitched trailer keeps its brakes on. If it falls off the map it's put back behind the vehicle's checkpoint.
+  If the hitch breaks off in a crash (or someone takes it off), the trailer comes loose.
+- A toolbox fixes the trailer too, if it's parked close by.
+
 ## Controls
 
 | Key | Action |
@@ -288,5 +306,5 @@ shaders/grid_ground.gdshader  Checkerboard ground
 
 ## Next up
 
-1. A tow hitch (pull a trailer you build), extra seats.
+1. Extra seats.
 2. Levels 2 and 3 (new environments from the same pieces, plus a few new obstacles), with a "Next level" button.

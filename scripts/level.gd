@@ -147,9 +147,11 @@ func missing_players() -> Array[String]:
 	var vehicle := _vehicle()
 	if vehicle == null:
 		return missing
-	var vehicle_path := str(vehicle.get_path())
+	var on_board := [str(vehicle.get_path())]
+	if vehicle.trailer: # Riding the trailer counts too.
+		on_board.append(str(vehicle.trailer.get_path()))
 	for player in get_tree().get_nodes_in_group("players"):
-		if player.sync_frame != vehicle_path:
+		if not player.sync_frame in on_board:
 			missing.append(player.display_name)
 	return missing
 
@@ -250,7 +252,7 @@ func _loot_manager_value(vehicle: Vehicle) -> int:
 
 
 func _vehicle() -> Vehicle:
-	return get_tree().get_first_node_in_group("vehicles") as Vehicle
+	return Vehicle.main(get_tree())
 
 
 func _past_line(world_position: Vector3) -> bool:
@@ -270,9 +272,16 @@ func _regroup(take_loot := true) -> void:
 	if vehicle:
 		vehicle.respawn_transform = respawn_transform()
 		var manager := _loot_manager()
+		var trailer := vehicle.trailer
+		var trailer_from := trailer.global_transform if trailer else Transform3D()
+		var trailer_loot: Array[Loot] = []
+		if manager and trailer:
+			trailer_loot = manager.on_board(trailer, false)
 		if manager and take_loot:
 			manager.move_with_vehicle(vehicle, vehicle.global_transform, vehicle.respawn_transform)
-		vehicle.reset_to_checkpoint()
+		vehicle.reset_to_checkpoint() # A coupled trailer comes along...
+		if trailer and take_loot: # ...and the loot on it.
+			manager.move_loot(trailer_loot, trailer_from, trailer.global_transform)
 	_rpc_regrouped.rpc()
 
 

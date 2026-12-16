@@ -253,7 +253,7 @@ func _apply_player_color() -> void:
 func _respawn() -> void:
 	var points := get_tree().get_nodes_in_group("spawn_points")
 	var spawn := Vector3(0, 1, 8)
-	var vehicle := get_tree().get_first_node_in_group("vehicles") as Vehicle
+	var vehicle := Vehicle.main(get_tree())
 	if vehicle and vehicle.frame_transform.origin.y > -1.0:
 		spawn = vehicle.exit_transform().origin + Vector3.UP * 0.5
 	elif vehicle:
@@ -270,7 +270,7 @@ func _respawn() -> void:
 func respawn_at_checkpoint() -> void:
 	if _driving or _riding:
 		return
-	var vehicle := get_tree().get_first_node_in_group("vehicles") as Vehicle
+	var vehicle := Vehicle.main(get_tree())
 	if vehicle == null:
 		return
 	var spawn := vehicle.respawn_transform * vehicle.exit_point.position + Vector3.UP * 0.5
@@ -433,13 +433,14 @@ func _handle_vehicle_keys() -> void:
 			and held_part < 0:
 		loot = manager.nearest(global_position)
 	_crank_target = _winch_in_reach(nearby)
-	if not _crank_target.is_empty():
-		loot = null # E cranks the winch.
+	var coupler := _trailer_coupler_in_reach() if _crank_target.is_empty() else null
+	if not _crank_target.is_empty() or coupler:
+		loot = null # E is for the winch, or the trailer's coupler.
 		if nearby:
 			nearby.show_seat_prompt(false)
 	if manager:
 		manager.show_prompts(loot)
-	_update_crank_prompt()
+	_update_crank_prompt(coupler)
 
 	if not _crank_target.is_empty():
 		var direction := 0
@@ -452,6 +453,9 @@ func _handle_vehicle_keys() -> void:
 			# Face the winch while we crank it.
 			var to_winch: Vector3 = _crank_target[0].winch_drum_position(_crank_target[1]) - global_position
 			model.rotation.y = atan2(-to_winch.x, -to_winch.z)
+	elif coupler and Input.is_action_just_pressed("interact"):
+		if coupler.can_hitch():
+			coupler.request_hitch()
 	elif Input.is_action_just_pressed("interact"):
 		if _driving:
 			_driving.request_exit()
@@ -496,7 +500,18 @@ func _winch_in_reach(seat_vehicle: Vehicle) -> Array:
 	return []
 
 
-func _update_crank_prompt() -> void:
+## The trailer whose coupler we stand by (empty hands, on foot), or null.
+func _trailer_coupler_in_reach() -> Vehicle:
+	if _driving or _knocked_down or held_part >= 0 or _carried_loot():
+		return null
+	var trailer := Vehicle.find_trailer(get_tree())
+	if trailer and trailer.coupler_position().distance_to(global_position + Vector3.UP * 0.5) < Vehicle.HITCH_REACH:
+		return trailer
+	return null
+
+
+## The prompt over the winch we could crank, or the trailer's coupler.
+func _update_crank_prompt(coupler: Vehicle) -> void:
 	if _crank_prompt == null:
 		_crank_prompt = Label3D.new()
 		_crank_prompt.text = "WINCH\n[Hold E] reel in   [Hold Q] let out"
@@ -507,9 +522,18 @@ func _update_crank_prompt() -> void:
 		_crank_prompt.modulate = Color(1, 0.95, 0.6)
 		_crank_prompt.top_level = true
 		add_child(_crank_prompt)
-	_crank_prompt.visible = not _crank_target.is_empty()
-	if _crank_prompt.visible:
+	_crank_prompt.visible = not _crank_target.is_empty() or coupler != null
+	if not _crank_target.is_empty():
+		_crank_prompt.text = "WINCH\n[Hold E] reel in   [Hold Q] let out"
 		_crank_prompt.global_position = _crank_target[0].winch_drum_position(_crank_target[1]) + Vector3.UP * 0.8
+	elif coupler:
+		if coupler.towed_by:
+			_crank_prompt.text = "TRAILER\n[E] Unhitch"
+		elif coupler.can_hitch():
+			_crank_prompt.text = "TRAILER\n[E] Hitch up"
+		else:
+			_crank_prompt.text = "TRAILER\nBack a Tow Hitch up to here, then [E] hitch up"
+		_crank_prompt.global_position = coupler.coupler_position() + Vector3.UP * 1.2
 
 
 func _loot_manager() -> LootManager:

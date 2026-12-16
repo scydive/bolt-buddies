@@ -69,7 +69,7 @@ func value_on_board(vehicle: Vehicle) -> int:
 
 ## The loot on board `vehicle`: lying in its build area, carried by players
 ## riding it, or towed behind it (tied to it by a rope).
-func on_board(vehicle: Vehicle) -> Array[Loot]:
+func on_board(vehicle: Vehicle, with_trailer := true) -> Array[Loot]:
 	var found: Array[Loot] = []
 	var vehicle_path := str(vehicle.get_path())
 	var players := get_tree().current_scene.get_node_or_null("Players")
@@ -78,11 +78,16 @@ func on_board(vehicle: Vehicle) -> Array[Loot]:
 			var carrier := players.get_node_or_null(str(loot.carrier_id)) if players else null
 			if carrier and carrier.sync_frame == vehicle_path:
 				found.append(loot)
-		elif vehicle.holds(loot.global_position):
-			found.append(loot)
+		elif vehicle.holds(loot.global_position) \
+				and not (vehicle.trailer and vehicle.trailer.holds(loot.global_position)):
+			found.append(loot) # (On the trailer behind us, it's the trailer's.)
 	var ropes := Ropes.find(get_tree())
 	if ropes:
 		for loot in ropes.towed_by(vehicle): # Towed on a rope counts too.
+			if not loot in found:
+				found.append(loot)
+	if with_trailer and vehicle.trailer: # And what's on the trailer we tow.
+		for loot in on_board(vehicle.trailer, false):
 			if not loot in found:
 				found.append(loot)
 	return found
@@ -96,7 +101,13 @@ func reset_all() -> void:
 ## Host: the vehicle is about to jump from `from` to `to` (a regroup); take the
 ## loot lying on it along.
 func move_with_vehicle(vehicle: Vehicle, from: Transform3D, to: Transform3D) -> void:
-	for loot in on_board(vehicle):
+	move_loot(on_board(vehicle, false), from, to)
+
+
+## Host: move these loot (not carried ones) as if they were stuck to something
+## that went from `from` to `to`.
+func move_loot(list: Array[Loot], from: Transform3D, to: Transform3D) -> void:
+	for loot in list:
 		if loot.carrier_id == 0:
 			loot.global_transform = to * (from.affine_inverse() * loot.global_transform)
 			loot.reset_physics_interpolation()
