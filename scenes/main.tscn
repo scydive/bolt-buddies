@@ -171,6 +171,10 @@ part_type = 7
 position = Vector3(-11, 0, 1.5)
 part_type = 8
 
+[node name="SeatBin" parent="PartBins" instance=ExtResource("5_bin")]
+position = Vector3(-11, 0, -1.0)
+part_type = 9
+
 [node name="SpawnPoints" type="Node3D" parent="."]
 
 [node name="Spawn1" type="Marker3D" parent="SpawnPoints" groups=["spawn_points"]]

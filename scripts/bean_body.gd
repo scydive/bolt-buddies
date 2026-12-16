@@ -23,6 +23,8 @@ const LEG_RADIUS := 0.12
 const SHOULDER := Vector3(0.36, 1.2, 0.0)
 const ARM_LENGTH := 0.5
 const ARM_RADIUS := 0.1
+## Sitting: the body goes this much lower (m), legs out in front.
+const SEAT_DROP := 0.3
 ## Arms hang a little away from the body.
 const ARM_REST_ANGLE := 0.25
 
@@ -54,6 +56,7 @@ var _walk_phase := 0.0
 var _time := 0.0
 var _squash := 0.0
 var _was_on_floor := true
+var _drop := 0.0 # How far down we are for sitting (smoothed).
 
 var _ragdoll: Node3D = null
 var _ragdoll_torso: RigidBody3D = null
@@ -70,7 +73,9 @@ func _ready() -> void:
 
 ## speed: walking speed (m/s). on_floor: standing on something. driving: in a
 ## driver seat (hands on the wheel). carrying: holding a part up over our head.
-func update_pose(delta: float, speed: float, on_floor: bool, driving: bool, carrying: bool) -> void:
+## seated: sitting in a seat (legs out in front, hands on the armrests).
+func update_pose(delta: float, speed: float, on_floor: bool, driving: bool, carrying: bool,
+		seated := false) -> void:
 	_time += delta
 	if _ragdoll:
 		return
@@ -88,9 +93,16 @@ func update_pose(delta: float, speed: float, on_floor: bool, driving: bool, carr
 	var leg_l := Vector3.ZERO
 	var leg_r := Vector3.ZERO
 
+	var drop := 0.0
 	if driving:
 		arm_l = Vector3(1.3, 0, 0.1) # Hands forward on the steering wheel.
 		arm_r = Vector3(1.3, 0, -0.1)
+	elif seated:
+		drop = SEAT_DROP
+		leg_l = Vector3(1.45, 0, 0.05) # Legs out in front, a little apart.
+		leg_r = Vector3(1.45, 0, -0.05)
+		arm_l = Vector3(0.5, 0, 0.35) # Hands on the armrests.
+		arm_r = Vector3(0.5, 0, -0.35)
 	elif on_floor:
 		if walk > 0.05:
 			_walk_phase += delta * (5.0 + speed * 1.5)
@@ -119,7 +131,8 @@ func update_pose(delta: float, speed: float, on_floor: bool, driving: bool, carr
 
 	var squash := _squash * 0.25
 	_body_root.scale = Vector3(1.0 + squash * 0.5, 1.0 - squash, 1.0 + squash * 0.5)
-	_body_root.position.y = bob
+	_drop = lerpf(_drop, drop, t)
+	_body_root.position.y = bob - _drop
 
 
 # --- Ragdoll ----------------------------------------------------------------

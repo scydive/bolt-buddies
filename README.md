@@ -203,13 +203,23 @@ Your Godot .NET build opens this project fine; GDScript works in both builds.
   If the hitch breaks off in a crash (or someone takes it off), the trailer comes loose.
 - A toolbox fixes the trailer too, if it's parked close by.
 
+**Seats**
+- **Seat** (free, garage bin): build as many as you like, on the vehicle or the trailer. It faces the way you
+  place it (**Q** turns it), with the backrest behind.
+- Stand next to a free seat and press **E** to sit down; **E** again gets you up (you stand up in front of it, still
+  riding). If a seat and the driver seat are both in reach, E takes the closer one.
+- Sitting, you go wherever the seat goes: no sliding around, and crashes and rope yanks can't throw you off. Look
+  around freely (first person works too) and keep using your tools: lasso loot, tie ropes and grab parts from your
+  seat while someone else drives.
+- If your seat breaks off in a crash, or someone takes it, you're on your feet again.
+
 ## Controls
 
 | Key | Action |
 |---|---|
 | WASD | Move, or drive when in the driver seat (physical keys, so it works on any keyboard layout) |
 | Space | Jump, or handbrake when driving |
-| E | At a winch: hold to reel in. Otherwise: take the driver seat (stand near it) or get out; grab a part from a bin (or buy a locked one); take a part from a crate or use a toolbox; pick up loot, or put it down in front of you |
+| E | At a winch: hold to reel in. Otherwise: take the driver seat or a seat (stand near it) or get up; grab a part from a bin (or buy a locked one); take a part from a crate or use a toolbox; pick up loot, or put it down in front of you |
 | R | Flip the vehicle back onto its wheels |
 | T | Regroup: the vehicle and the crew go back to the last checkpoint |
 | V | Switch between first person and over-the-shoulder view |
@@ -306,5 +316,5 @@ shaders/grid_ground.gdshader  Checkerboard ground
 
 ## Next up
 
-1. Extra seats.
-2. Levels 2 and 3 (new environments from the same pieces, plus a few new obstacles), with a "Next level" button.
+1. Levels 2 and 3 (new environments from the same pieces, plus a few new obstacles), with a "Next level" button.
+2. Meadow Run polish.

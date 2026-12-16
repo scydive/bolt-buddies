@@ -20,7 +20,7 @@ class_name Parts
 ## to manage yet.
 
 ## New types go at the end: the numbers are saved and sent over the network.
-enum Type { BLOCK, WHEEL, RAMP, BOOSTER, PANEL, BIG_WHEEL, TURBO, WINCH, HITCH }
+enum Type { BLOCK, WHEEL, RAMP, BOOSTER, PANEL, BIG_WHEEL, TURBO, WINCH, HITCH, SEAT }
 
 const CELL_SIZE := 1.0
 ## Where the centre of cell (0, 0, 0) is, in the vehicle's space (on the bed).
@@ -36,6 +36,7 @@ const NAMES := {
 	Type.TURBO: "Turbo Booster",
 	Type.WINCH: "Winch",
 	Type.HITCH: "Tow Hitch",
+	Type.SEAT: "Seat",
 }
 ## What unlocking a part costs from the crew's bank ($). Missing: free from the start.
 const PRICES := {
@@ -56,6 +57,7 @@ const MASS := {
 	Type.TURBO: 25.0,
 	Type.WINCH: 20.0,
 	Type.HITCH: 10.0,
+	Type.SEAT: 12.0,
 }
 const COLORS := {
 	Type.BLOCK: Color(0.35, 0.55, 0.85),
@@ -67,6 +69,7 @@ const COLORS := {
 	Type.TURBO: Color(0.6, 0.3, 0.9),
 	Type.WINCH: Color(0.95, 0.75, 0.15),
 	Type.HITCH: Color(0.35, 0.36, 0.4),
+	Type.SEAT: Color(0.85, 0.3, 0.35),
 }
 
 const CHUNK_SIZE := 0.5
@@ -82,6 +85,7 @@ const FULL_CHUNKS := {
 	Type.TURBO: 0x0F,
 	Type.WINCH: 0x0F,
 	Type.HITCH: 0x0F,
+	Type.SEAT: 0x0F,
 }
 ## With fewer chunks than this left, the rest of the part breaks off.
 const MIN_CHUNKS := {
@@ -94,6 +98,7 @@ const MIN_CHUNKS := {
 	Type.TURBO: 1,
 	Type.WINCH: 1,
 	Type.HITCH: 1,
+	Type.SEAT: 1,
 }
 ## How round the outside edges of blocks are (m).
 const BLOCK_ROUNDING := 0.12
@@ -113,6 +118,9 @@ const WINCH_DRUM := Vector3(0.0, 0.05, 0.0)
 ## A tow hitch's ball sticks out of its cell's -Z side, low down (in the part's
 ## space). A trailer's coupler goes onto it.
 const HITCH_BALL := Vector3(0.0, -0.02, -0.6)
+## Where a player sits in a seat (their feet, in the part's space): on the
+## floor of the cell, a little forward of the backrest. Seats face +Z.
+const SEAT_POINT := Vector3(0.0, -0.5, 0.08)
 ## A panel is a thin wall on one side of its cell (the side its -Z faces).
 const PANEL_THICKNESS := 0.25
 
@@ -222,6 +230,8 @@ static func build(type: Type, cell: Vector3i, rotation_steps: int, chunks := -1)
 			_build_winch(result, missing, cell, placement)
 		Type.HITCH:
 			_build_hitch(result, missing, cell, placement)
+		Type.SEAT:
+			_build_seat(result, missing, cell, placement)
 		Type.PANEL:
 			var look := Node3D.new()
 			visual.add_child(look)
@@ -342,6 +352,34 @@ static func _build_hitch(result: Dictionary, missing: int, cell: Vector3i,
 	_batter(look, missing, cell)
 	result.shapes.append(_shape(_box_shape(Vector3(0.6, 0.3, 0.3)),
 			placement * Transform3D(Basis(), Vector3(0, -0.05, -0.25))))
+
+
+## A seat: a cushion, a backrest on its -Z side and two armrests. It faces +Z.
+static func _build_seat(result: Dictionary, missing: int, cell: Vector3i,
+		placement: Transform3D) -> void:
+	var look := Node3D.new()
+	result.visual.add_child(look)
+	var color := _battered_color(COLORS[Type.SEAT], missing)
+	var frame := Color(0.25, 0.26, 0.3)
+	var base := _mesh(_box_mesh(Vector3(0.7, 0.18, 0.7)), frame)
+	base.position = Vector3(0, -0.41, 0)
+	look.add_child(base)
+	var cushion := _mesh(_box_mesh(Vector3(0.72, 0.14, 0.66)), color)
+	cushion.position = Vector3(0, -0.25, 0.02)
+	look.add_child(cushion)
+	var back := _mesh(_box_mesh(Vector3(0.72, 0.7, 0.14)), color)
+	back.position = Vector3(0, 0.08, -0.3)
+	back.rotation.x = -0.12 # Leaning back a little.
+	look.add_child(back)
+	for side: float in [-1.0, 1.0]:
+		var arm := _mesh(_box_mesh(Vector3(0.08, 0.08, 0.5)), frame)
+		arm.position = Vector3(side * 0.38, -0.02, -0.02)
+		look.add_child(arm)
+	_batter(look, missing, cell)
+	result.shapes.append(_shape(_box_shape(Vector3(0.72, 0.32, 0.7)),
+			placement * Transform3D(Basis(), Vector3(0, -0.34, 0))))
+	result.shapes.append(_shape(_box_shape(Vector3(0.72, 0.7, 0.16)),
+			placement * Transform3D(Basis(), Vector3(0, 0.08, -0.3))))
 
 
 static func _build_wheel(result: Dictionary, type: Type, missing: int, cell: Vector3i,

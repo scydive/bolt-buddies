@@ -144,11 +144,17 @@ var _grab_cooldown := 0.0
 var _lasso_charge := -1.0
 ## The winch we stand at and could crank: [vehicle, cell], or empty.
 var _crank_target: Array = []
+## The free seat E would sit us in: [vehicle, cell, distance], or empty.
+var _seat_target: Array = []
 var _crank_prompt: Label3D
 var _swing_angle := 0.0
 ## 0 = calm, 1 = shaking as hard as it gets.
 var _shake := 0.0
 var _driving: Vehicle = null
+## The vehicle whose Seat part we sit in (the host decides, see Vehicle.seated),
+## and which cell that seat is in.
+var _seated: Vehicle = null
+var _seat_cell := Vector3i.ZERO
 ## The vehicle we're standing on (or jumping above), or null.
 var _riding: Vehicle = null
 ## The vehicle we ride was just put somewhere else (see _carry_with_vehicle()).
@@ -314,11 +320,14 @@ func _unhandled_input(event: InputEvent) -> void:
 func _physics_process(delta: float) -> void:
 	# Only runs for the owner (disabled for remote players in _ready).
 	_update_driving_state()
+	_update_seated_state()
 	_handle_vehicle_keys()
 	_handle_building()
 
 	if _driving:
 		_drive(delta)
+	elif _seated:
+		_sit(delta)
 	else:
 		_walk(delta)
 
@@ -388,6 +397,64 @@ func _drive(delta: float) -> void:
 			Input.is_action_pressed("boost"))
 
 
+## Sitting in a seat: we go wherever it goes. Look around and use tools all
+## you like; crashes and ropes can't knock us out of it.
+func _sit(delta: float) -> void:
+	if _riding != _seated:
+		_start_riding(_seated)
+	_carry_with_vehicle(delta) # Turns the camera with the vehicle.
+	var seat := _seated.seat_cell_transform(_seat_cell)
+	global_position = seat.origin
+	velocity = Vector3.ZERO
+	model.rotation.y = _yaw_of(seat) + PI # The bean faces -Z, the seat +Z.
+
+
+## Are we in a seat? The host decides, like for the driver seat.
+func _update_seated_state() -> void:
+	var my_id := name.to_int()
+	var now_seated: Vehicle = null
+	var cell := Vector3i.ZERO
+	for vehicle: Vehicle in get_tree().get_nodes_in_group("vehicles"):
+		var seat: Variant = vehicle.seat_of(my_id)
+		if seat != null:
+			now_seated = vehicle
+			cell = seat
+			break
+	if now_seated == _seated and cell == _seat_cell:
+		return
+	if _seated and now_seated == null: # Got up: stand up in front of the seat, still riding.
+		var seat := _seated.seat_cell_transform(_seat_cell)
+		collision_shape.disabled = false
+		global_position = seat.origin + seat.basis.z.normalized() * 0.55 + Vector3.UP * 0.45
+		velocity = Vector3.ZERO
+		reset_physics_interpolation()
+	_seated = now_seated
+	_seat_cell = cell
+	if _seated: # Just sat down.
+		collision_shape.disabled = true
+		_lasso_charge = 0.0
+		var carried := _carried_loot()
+		if carried:
+			_release_loot(carried, false)
+		_start_riding(_seated)
+		reset_physics_interpolation()
+
+
+## The free seat we could sit in: [vehicle, cell, distance], or empty.
+func _seat_in_reach() -> Array:
+	if _driving or _seated or _knocked_down or _carried_loot():
+		return []
+	var best := []
+	for vehicle: Vehicle in get_tree().get_nodes_in_group("vehicles"):
+		var cell: Variant = vehicle.free_seat_near(global_position)
+		if cell == null:
+			continue
+		var distance := vehicle.seat_cell_transform(cell).origin.distance_to(global_position)
+		if best.is_empty() or distance < best[2]:
+			best = [vehicle, cell, distance]
+	return best
+
+
 ## Are we in a driver seat? The host decides; we just follow what it says.
 func _update_driving_state() -> void:
 	var my_id := name.to_int()
@@ -414,14 +481,21 @@ func _update_driving_state() -> void:
 
 func _handle_vehicle_keys() -> void:
 	var nearby := _nearest_free_vehicle()
+	_seat_target = _seat_in_reach()
+	if nearby and not _seat_target.is_empty():
+		# Both in reach: whichever is closer.
+		if nearby.seat_transform().origin.distance_to(global_position) <= _seat_target[2]:
+			_seat_target = []
+		else:
+			nearby = null
 	for vehicle: Vehicle in get_tree().get_nodes_in_group("vehicles"):
 		vehicle.show_seat_prompt(vehicle == nearby)
 	var carried := _carried_loot()
-	var bin := _nearest_part_bin() if not nearby and not carried else null
+	var bin := _nearest_part_bin() if not nearby and _seat_target.is_empty() and not carried else null
 	for part_bin: PartBin in get_tree().get_nodes_in_group("part_bins"):
 		part_bin.show_prompt(part_bin == bin)
 	var crate: PartCrate = null
-	if not nearby and not bin and not carried and held_part < 0:
+	if not nearby and _seat_target.is_empty() and not bin and not carried and held_part < 0:
 		crate = _nearest_part_crate()
 	for part_crate: PartCrate in get_tree().get_nodes_in_group("part_crates"):
 		part_crate.show_prompt(part_crate == crate)
@@ -429,11 +503,11 @@ func _handle_vehicle_keys() -> void:
 		crate.next_choice()
 	var manager := _loot_manager()
 	var loot: Loot = null
-	if manager and not _driving and not nearby and not bin and not crate and not carried \
-			and held_part < 0:
+	if manager and not _driving and not _seated and not nearby and _seat_target.is_empty() \
+			and not bin and not crate and not carried and held_part < 0:
 		loot = manager.nearest(global_position)
-	_crank_target = _winch_in_reach(nearby)
-	var coupler := _trailer_coupler_in_reach() if _crank_target.is_empty() else null
+	_crank_target = _winch_in_reach(nearby) if _seat_target.is_empty() else []
+	var coupler := _trailer_coupler_in_reach() if _crank_target.is_empty() and _seat_target.is_empty() else null
 	if not _crank_target.is_empty() or coupler:
 		loot = null # E is for the winch, or the trailer's coupler.
 		if nearby:
@@ -459,6 +533,10 @@ func _handle_vehicle_keys() -> void:
 	elif Input.is_action_just_pressed("interact"):
 		if _driving:
 			_driving.request_exit()
+		elif _seated:
+			_seated.request_stand()
+		elif not _seat_target.is_empty():
+			_seat_target[0].request_sit(_seat_target[1])
 		elif carried:
 			_release_loot(carried, false)
 		elif nearby:
@@ -486,7 +564,7 @@ func _handle_vehicle_keys() -> void:
 ## The winch we stand at, if we could crank it: [vehicle, cell], or empty.
 ## Only with empty hands, and not if we're clearly closer to the driver seat.
 func _winch_in_reach(seat_vehicle: Vehicle) -> Array:
-	if _driving or _knocked_down or held_part >= 0 or _carried_loot():
+	if _driving or _seated or _knocked_down or held_part >= 0 or _carried_loot():
 		return []
 	var chest := global_position + Vector3.UP
 	for vehicle: Vehicle in get_tree().get_nodes_in_group("vehicles"):
@@ -502,7 +580,7 @@ func _winch_in_reach(seat_vehicle: Vehicle) -> Array:
 
 ## The trailer whose coupler we stand by (empty hands, on foot), or null.
 func _trailer_coupler_in_reach() -> Vehicle:
-	if _driving or _knocked_down or held_part >= 0 or _carried_loot():
+	if _driving or _seated or _knocked_down or held_part >= 0 or _carried_loot():
 		return null
 	var trailer := Vehicle.find_trailer(get_tree())
 	if trailer and trailer.coupler_position().distance_to(global_position + Vector3.UP * 0.5) < Vehicle.HITCH_REACH:
@@ -522,8 +600,11 @@ func _update_crank_prompt(coupler: Vehicle) -> void:
 		_crank_prompt.modulate = Color(1, 0.95, 0.6)
 		_crank_prompt.top_level = true
 		add_child(_crank_prompt)
-	_crank_prompt.visible = not _crank_target.is_empty() or coupler != null
-	if not _crank_target.is_empty():
+	_crank_prompt.visible = not _crank_target.is_empty() or coupler != null or not _seat_target.is_empty()
+	if not _seat_target.is_empty():
+		_crank_prompt.text = "SEAT\n[E] Sit"
+		_crank_prompt.global_position = _seat_target[0].seat_cell_transform(_seat_target[1]).origin + Vector3.UP * 1.3
+	elif not _crank_target.is_empty():
 		_crank_prompt.text = "WINCH\n[Hold E] reel in   [Hold Q] let out"
 		_crank_prompt.global_position = _crank_target[0].winch_drum_position(_crank_target[1]) + Vector3.UP * 0.8
 	elif coupler:
@@ -558,7 +639,7 @@ func _release_loot(loot: Loot, throw: bool) -> void:
 
 
 func _nearest_free_vehicle() -> Vehicle:
-	if _driving:
+	if _driving or _seated:
 		return null
 	for vehicle: Vehicle in get_tree().get_nodes_in_group("vehicles"):
 		if vehicle.can_reach_seat(global_position):
@@ -574,7 +655,7 @@ func take_part(type: int) -> void:
 
 
 func _nearest_part_crate() -> PartCrate:
-	if _driving:
+	if _driving or _seated:
 		return null
 	var best: PartCrate = null
 	for crate: PartCrate in get_tree().get_nodes_in_group("part_crates"):
@@ -586,7 +667,7 @@ func _nearest_part_crate() -> PartCrate:
 
 
 func _nearest_part_bin() -> PartBin:
-	if _driving:
+	if _driving or _seated:
 		return null
 	var best: PartBin = null
 	for part_bin: PartBin in get_tree().get_nodes_in_group("part_bins"):
@@ -847,8 +928,8 @@ func _vehicle_of(collider: Object) -> Vehicle:
 
 
 func _write_sync_state() -> void:
-	sync_flags = (1 if is_on_floor() or _driving else 0) | (2 if _knocked_down else 0) \
-			| (4 if _lasso_charge >= Tools.LASSO_TAP_TIME else 0)
+	sync_flags = (1 if is_on_floor() or _driving or _seated else 0) | (2 if _knocked_down else 0) \
+			| (4 if _lasso_charge >= Tools.LASSO_TAP_TIME else 0) | (8 if _seated else 0)
 	if is_instance_valid(_riding) and _riding.is_inside_tree():
 		# frame_transform is where the vehicle is THIS tick. (A physics body's
 		# global_transform still says where it was at the end of the last tick.)
@@ -895,7 +976,7 @@ func _animate(delta: float) -> void:
 	model.set_ragdoll(knocked, world_velocity)
 	var manager := _loot_manager()
 	var carrying := held_part >= 0 or (manager != null and manager.carried_by(name.to_int()) != null)
-	model.update_pose(delta, speed, sync_flags & 1 != 0, _is_driver(), carrying)
+	model.update_pose(delta, speed, sync_flags & 1 != 0, _is_driver(), carrying, sync_flags & 8 != 0)
 	held_part_holder.visible = not knocked
 	var shown_tool := tool if not carrying and not _is_driver() else Tools.Tool.NONE
 	if shown_tool != _tool_shown:
@@ -949,9 +1030,11 @@ func _update_camera() -> void:
 	_update_tool_label()
 	var yaw_basis := Basis(Vector3.UP, _camera_yaw)
 	var over_shoulder := Vector3.UP * CAMERA_HEIGHT + yaw_basis * Vector3(_camera_shoulder, 0.0, 0.0)
-	var eyes := Vector3.UP * EYE_HEIGHT + yaw_basis * Vector3(0.0, 0.0, -EYE_FORWARD)
+	var eye_height := EYE_HEIGHT - (BeanBody.SEAT_DROP if _seated else 0.0)
+	var over_shoulder_height := Vector3.DOWN * (BeanBody.SEAT_DROP if _seated else 0.0)
+	var eyes := Vector3.UP * eye_height + yaw_basis * Vector3(0.0, 0.0, -EYE_FORWARD)
 	camera_pivot.global_position = get_global_transform_interpolated().origin \
-			+ over_shoulder.lerp(eyes, blend)
+			+ (over_shoulder + over_shoulder_height).lerp(eyes, blend)
 	camera_pivot.global_rotation = Vector3(0.0, _camera_yaw, 0.0)
 	spring_arm.rotation.x = _camera_pitch
 	_place_held_part(blend)

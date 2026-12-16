@@ -112,6 +112,8 @@ const CRANK_TIMEOUT := 0.25
 
 ## Peer id of the driver, or 0 when the seat is free. Decided by the host.
 var driver_id := 0
+## Who sits in the Seat parts: peer id -> cell. Decided by the host.
+var seated := {}
 ## Where the vehicle is this tick: what players stand on and are placed relative to.
 var frame_transform := Transform3D.IDENTITY
 ## The invisible body players stand on. In the "rideable" group.
@@ -383,6 +385,97 @@ func _check_hitch() -> void:
 	if trailer and multiplayer.is_server() \
 			and (not parts.has(_hitch_cell) or parts[_hitch_cell].type != Parts.Type.HITCH):
 		_uncouple()
+
+
+# --- Seats (Seat parts: anyone can sit in one) --------------------------------
+
+## Where a player in the seat in `cell` goes: their feet, facing the way the
+## seat faces (+Z of the result).
+func seat_cell_transform(cell: Vector3i) -> Transform3D:
+	var turn := Parts.rotation_basis(parts[cell].rot) if parts.has(cell) else Basis()
+	return frame_transform * Transform3D(turn, Parts.cell_to_local(cell) + turn * Parts.SEAT_POINT)
+
+
+## The free seat nearest `position_` within SEAT_REACH (its cell), or null.
+func free_seat_near(position_: Vector3) -> Variant:
+	var taken := seated.values()
+	var best: Variant = null
+	var best_distance := SEAT_REACH
+	for cell: Vector3i in parts:
+		if parts[cell].type != Parts.Type.SEAT or cell in taken:
+			continue
+		var distance := seat_cell_transform(cell).origin.distance_to(position_)
+		if distance < best_distance:
+			best = cell
+			best_distance = distance
+	return best
+
+
+## The seat `peer_id` sits in here, or null.
+func seat_of(peer_id: int) -> Variant:
+	return seated.get(peer_id)
+
+
+func request_sit(cell: Vector3i) -> void:
+	if multiplayer.is_server():
+		_try_sit(multiplayer.get_unique_id(), cell)
+	else:
+		_rpc_request_sit.rpc_id(1, cell)
+
+
+func request_stand() -> void:
+	if multiplayer.is_server():
+		_try_stand(multiplayer.get_unique_id())
+	else:
+		_rpc_request_stand.rpc_id(1)
+
+
+func _try_sit(peer_id: int, cell: Vector3i) -> void:
+	if not parts.has(cell) or parts[cell].type != Parts.Type.SEAT or cell in seated.values():
+		return
+	for vehicle: Vehicle in get_tree().get_nodes_in_group("vehicles"):
+		if vehicle.driver_id == peer_id or vehicle.seated.has(peer_id):
+			return # One place at a time.
+	var players := get_tree().current_scene.get_node_or_null("Players")
+	var player := players.get_node_or_null(str(peer_id)) as Node3D if players else null
+	if player == null or player.global_position.distance_to(seat_cell_transform(cell).origin) > SEAT_REACH + 1.5:
+		return
+	seated[peer_id] = cell
+	_rpc_seated.rpc(_seated_list())
+
+
+func _try_stand(peer_id: int) -> void:
+	if seated.erase(peer_id):
+		_rpc_seated.rpc(_seated_list())
+
+
+## Host: a seat broke off or was taken away: whoever sat in it is up again.
+func _check_seats() -> void:
+	if not multiplayer.is_server():
+		return
+	var changed := false
+	for peer_id: int in seated.keys():
+		var cell: Vector3i = seated[peer_id]
+		if not parts.has(cell) or parts[cell].type != Parts.Type.SEAT:
+			seated.erase(peer_id)
+			changed = true
+	if changed:
+		_rpc_seated.rpc(_seated_list())
+
+
+func _seated_list() -> Array:
+	var list := []
+	for peer_id: int in seated:
+		list.append([peer_id, seated[peer_id]])
+	return list
+
+
+## Everyone: who sits where now ([peer id, cell] pairs).
+@rpc("authority", "call_local", "reliable")
+func _rpc_seated(list: Array) -> void:
+	seated.clear()
+	for entry: Array in list:
+		seated[entry[0]] = entry[1]
 
 
 func show_seat_prompt(visible_: bool) -> void:
@@ -830,6 +923,9 @@ func _apply_input(sender: int, throttle: float, steer: float, handbrake: bool, b
 
 
 func _try_enter(peer_id: int) -> void:
+	for vehicle: Vehicle in get_tree().get_nodes_in_group("vehicles"):
+		if vehicle.seated.has(peer_id):
+			return # Get up from the seat first.
 	if driver_id == 0:
 		driver_id = peer_id
 		_input_age = 0.0
@@ -862,12 +958,15 @@ func _teleport(target: Transform3D) -> void:
 
 func _on_player_left(peer_id: int) -> void:
 	_try_exit(peer_id)
+	_try_stand(peer_id)
 
 
 ## Host: someone joined, send them everything that's built so far.
 func _on_player_joined(peer_id: int) -> void:
 	if trailer and multiplayer.is_server():
 		_rpc_coupled.rpc_id(peer_id, str(trailer.get_path()))
+	if not seated.is_empty() and multiplayer.is_server():
+		_rpc_seated.rpc_id(peer_id, _seated_list())
 	var list := []
 	for cell: Vector3i in parts:
 		list.append([cell, parts[cell].type, parts[cell].rot, parts[cell].chunks])
@@ -1026,6 +1125,7 @@ func _on_parts_changed() -> void:
 					block_chunks[Parts.chunk_grid_cell(cell, part.rot, i)] = true
 	mass = total
 	_check_hitch()
+	_check_seats()
 	_blocks_mesh.mesh = Parts.build_block_mesh(block_chunks, Parts.GRID_ORIGIN) \
 			if not block_chunks.is_empty() else null
 	_rebuild_walkable()
@@ -1084,6 +1184,16 @@ func _rpc_request_enter() -> void:
 @rpc("any_peer", "call_remote", "reliable")
 func _rpc_request_exit() -> void:
 	_try_exit(multiplayer.get_remote_sender_id())
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_request_sit(cell: Vector3i) -> void:
+	_try_sit(multiplayer.get_remote_sender_id(), cell)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_request_stand() -> void:
+	_try_stand(multiplayer.get_remote_sender_id())
 
 
 @rpc("any_peer", "call_remote", "reliable")
