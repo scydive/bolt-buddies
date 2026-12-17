@@ -829,6 +829,21 @@ func part_at_point(point: Vector3) -> int:
 	return -1
 
 
+## The part of `type` at `placement` (give or take a hair), or -1.
+func part_matching(type: int, placement: Transform3D) -> int:
+	placement = Parts.clean_placement(type, placement)
+	for id: int in parts:
+		var part: Dictionary = parts[id]
+		if part.type == type and part.placement.origin.distance_to(placement.origin) < 0.02 \
+				and _same_turn(part.placement.basis, placement.basis):
+			return id
+	return -1
+
+
+static func _same_turn(a: Basis, b: Basis) -> bool:
+	return a.x.dot(b.x) > 0.999 and a.y.dot(b.y) > 0.999 and a.z.dot(b.z) > 0.999
+
+
 ## The part in grid cell `cell`, or -1. (Parts that were placed on the grid.)
 func part_at_cell(cell: Vector3i) -> int:
 	var at := Parts.cell_to_local(cell)
@@ -1051,8 +1066,8 @@ func _impact_point(hit_side: Vector3) -> Vector3:
 ## checks for itself with a short ray under each wheel.
 func _update_dust() -> void:
 	for id: int in _dust.keys():
-		var wheel: Node = _dust[id][0]
-		if not is_instance_valid(wheel) or wheel.get_parent() != self:
+		var wheel: Variant = _dust[id][0] # May have been freed (a wheel taken off).
+		if not is_instance_valid(wheel) or (wheel as Node).get_parent() != self:
 			_dust[id][1].queue_free()
 			_dust.erase(id)
 	var fast := frame_velocity.length() > DUST_SPEED

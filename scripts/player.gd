@@ -1,3 +1,4 @@
+class_name Player
 extends CharacterBody3D
 ## A networked player character.
 ##
@@ -87,6 +88,8 @@ const KNOCKBACK_SIDEWAYS := 3.0
 const GETUP_DELAY := 1.4
 ## How far from you (m) you can place or take parts.
 const BUILD_REACH := 6.0
+## How close to the vehicle you must be to start garage build mode (m).
+const BUILD_MODE_REACH := 9.0
 const GHOST_OK_COLOR := Color(0.3, 1.0, 0.4, 0.45)
 const GHOST_BAD_COLOR := Color(1.0, 0.25, 0.2, 0.45)
 ## How quickly other players' characters catch up to new network data.
@@ -304,7 +307,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if not is_multiplayer_authority():
 		return
 
-	if Settings.menu_open:
+	if Settings.input_blocked():
 		return
 	if event is InputEventMouseButton and event.pressed:
 		if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
@@ -356,12 +359,12 @@ func _walk(delta: float) -> void:
 		velocity.y -= gravity * delta
 
 	if Input.is_action_just_pressed("jump") and is_on_floor() and not _knocked_down \
-			and not Settings.menu_open:
+			and not Settings.input_blocked():
 		velocity.y = JUMP_VELOCITY
 
 	# Movement is relative to where the camera looks.
 	var input := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
-	if _knocked_down or Settings.menu_open:
+	if _knocked_down or Settings.input_blocked():
 		input = Vector2.ZERO
 	var direction := Basis(Vector3.UP, _camera_yaw) * Vector3(input.x, 0.0, input.y)
 	var target := direction * WALK_SPEED
@@ -401,7 +404,7 @@ func _drive(delta: float) -> void:
 	velocity = Vector3.ZERO
 	model.rotation.y = _yaw_of(_driving.frame_transform) + PI
 
-	if Settings.menu_open:
+	if Settings.input_blocked():
 		_driving.send_input(0.0, 0.0, false, false) # Coast while in the menu.
 		return
 	var throttle := Input.get_axis("move_back", "move_forward")
@@ -512,7 +515,7 @@ func _handle_vehicle_keys() -> void:
 		crate = _nearest_part_crate()
 	for part_crate: PartCrate in get_tree().get_nodes_in_group("part_crates"):
 		part_crate.show_prompt(part_crate == crate)
-	if crate and Input.is_action_just_pressed("rotate_part") and not Settings.menu_open:
+	if crate and Input.is_action_just_pressed("rotate_part") and not Settings.input_blocked():
 		crate.next_choice()
 	var manager := _loot_manager()
 	var loot: Loot = null
@@ -528,7 +531,7 @@ func _handle_vehicle_keys() -> void:
 	if manager:
 		manager.show_prompts(loot)
 	_update_crank_prompt(coupler)
-	if Settings.menu_open:
+	if Settings.input_blocked():
 		return # Prompts still show; keys do nothing.
 
 	if not _crank_target.is_empty():
@@ -755,7 +758,7 @@ func _handle_building() -> void:
 		_use_tool(active_tool, clicked, right_clicked)
 		return # The tool takes the clicks.
 
-	if held_part >= 0 and Input.is_action_just_pressed("rotate_part") and not Settings.menu_open:
+	if held_part >= 0 and Input.is_action_just_pressed("rotate_part") and not Settings.input_blocked():
 		_held_rotation = (_held_rotation + 1) % 4
 
 	if clicked and held_part >= 0 and _aim_vehicle and _aim_fits:
@@ -807,7 +810,7 @@ func _update_build_aim() -> void:
 ## Real windows need the mouse captured before clicks count. (Headless test
 ## runs have no mouse at all.)
 func _mouse_ready() -> bool:
-	if Settings.menu_open:
+	if Settings.input_blocked():
 		return false
 	return Input.mouse_mode == Input.MOUSE_MODE_CAPTURED or DisplayServer.get_name() == "headless"
 
@@ -942,6 +945,22 @@ func _ray_down(length: float, mask: int) -> Dictionary:
 			global_position + Vector3.DOWN * length,
 			mask, [get_rid()])
 	return get_world_3d().direct_space_state.intersect_ray(query)
+
+
+## Could we go into garage build mode now? On foot, hands empty. Returns the
+## vehicle (or trailer) nearest us that we could build on, or null.
+func build_mode_target() -> Vehicle:
+	if _driving or _seated or _knocked_down or held_part >= 0 or _carried_loot():
+		return null
+	var best: Vehicle = null
+	var best_distance := BUILD_MODE_REACH
+	for vehicle: Vehicle in get_tree().get_nodes_in_group("vehicles"):
+		var distance := vehicle.global_position.distance_to(global_position)
+		if distance < best_distance and BuildMode.can_build_on(vehicle) \
+				and vehicle.get_parent() == get_tree().current_scene:
+			best = vehicle
+			best_distance = distance
+	return best
 
 
 func _vehicle_of(collider: Object) -> Vehicle:

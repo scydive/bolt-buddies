@@ -1,3 +1,4 @@
+class_name Main
 extends Node3D
 ## The main scene: the garage, the menu, loading the level, and player spawning.
 ##
@@ -47,6 +48,7 @@ var _banner_left := 0.0
 var _test_link: UdpLink
 var _results: ResultsScreen
 var _pause: PauseMenu
+var _build: BuildMode
 
 
 func _ready() -> void:
@@ -80,11 +82,13 @@ func _ready() -> void:
 	_results.drive_again_pressed.connect(func() -> void:
 		if _level():
 			_level().restart())
+	_build = BuildMode.new()
+	$UI.add_child(_build)
 	_pause = PauseMenu.new()
 	$UI.add_child(_pause) # On top of everything.
 	_pause.leave_pressed.connect(_leave_game)
 	_pause.closed.connect(func() -> void:
-		if _results.visible:
+		if _results.visible or _build.active:
 			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE) # Still clicking buttons there.
 	Settings.menu_open = false
 	_results.next_level_pressed.connect(func() -> void: _go_to_level(_next_level_index()))
@@ -104,11 +108,14 @@ func _process(delta: float) -> void:
 	if area_label.visible:
 		var level := _level()
 		area_label.text = level.status_text() if level else ""
+	hud_label.visible = not menu.visible and not _build.active
+	area_label.visible = hud_label.visible
 	if hud_label.visible:
 		var role := "Host" if multiplayer.is_server() else "Client"
 		var invite := "  |  F1 invite friends" if Network.is_steam_game() else ""
-		hud_label.text = "%s  |  Players: %d  |  Bank: $%d%s  |  WASD move/drive  Space jump/brake  Shift boost  |  E grab/drive/sit/buy  LMB place/throw  RMB take  Q rotate  |  R flip  T regroup  V view  1-3 tools" \
-				% [role, players.get_child_count(), Progress.bank, invite]
+		hud_label.text = "%s  |  Players: %d  |  Bank: $%d%s  |  WASD move/drive  Space jump/brake  Shift boost  |  E grab/drive/sit/buy  LMB place/throw  RMB take  Q rotate  |  R flip  T regroup  V view  1-3 tools%s" \
+				% [role, players.get_child_count(), Progress.bank, invite,
+				"  |  B build mode" if _build_target() else ""]
 
 
 func _host(port: int) -> void:
@@ -211,8 +218,18 @@ func _enter_game() -> void:
 
 
 func _input(event: InputEvent) -> void:
+	# B: garage build mode (it closes itself on B or Esc).
+	if event is InputEventKey and event.pressed and not event.echo \
+			and event.physical_keycode == KEY_B and not _build.active and not Settings.menu_open \
+			and not menu.visible and get_viewport().gui_get_focus_owner() == null:
+		var target := _build_target()
+		if target:
+			_build.open(target)
+			get_viewport().set_input_as_handled()
+			return
 	# Esc: the pause menu (it closes itself on the next Esc).
-	if event.is_action_pressed("ui_cancel") and not menu.visible and not _pause.visible:
+	if event.is_action_pressed("ui_cancel") and not menu.visible and not _pause.visible \
+			and not _build.active:
 		_pause.open()
 		get_viewport().set_input_as_handled()
 		return
@@ -231,6 +248,12 @@ func _input(event: InputEvent) -> void:
 			else:
 				_on_level_finished(level.last_results)
 			get_viewport().set_input_as_handled()
+
+
+## The vehicle the local player could start building on now, or null.
+func _build_target() -> Vehicle:
+	var me := players.get_node_or_null(str(multiplayer.get_unique_id())) as Player
+	return me.build_mode_target() if me and multiplayer.has_multiplayer_peer() else null
 
 
 func _level() -> Level:

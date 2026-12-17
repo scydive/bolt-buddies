@@ -31,6 +31,14 @@ var max_fps := 0
 
 ## True while the pause menu is open: the player ignores game keys.
 var menu_open := false
+## True while in garage build mode (see BuildMode): the player's bean stands
+## still and ignores game keys, the build camera takes the mouse.
+var building := false
+
+
+## Should the player's bean ignore game keys right now?
+func input_blocked() -> bool:
+	return menu_open or building
 
 
 func _ready() -> void:

@@ -233,6 +233,22 @@ Your Godot .NET build opens this project fine; GDScript works in both builds.
   seat while someone else drives.
 - If your seat breaks off in a crash, or someone takes it, you're on your feet again.
 
+**Garage build mode**
+- In the garage, stand near the vehicle (or trailer) with empty hands and press **B**. The camera leaves your bean
+  and circles the vehicle, and the mouse cursor shows. Your bean waits where it is.
+- Pick a part from the bar at the bottom (or **1**-**9**, **0**). A see-through copy follows the cursor, flat against
+  whatever surface it's over: green fits, red doesn't. **Left-click** places it.
+- Parts can go anywhere, turned any way: **Q/E** turn, **R/F** tip forward/back, **Z/C** roll, in 90 degree steps
+  (hold **Shift**: 15 degrees). **T** straightens it again. **G** changes the snap along the surface (1 m, 0.5 m,
+  0.25 m, free).
+- **M** mirrors: everything you place or take happens on both sides at once.
+- **Right-click** takes a part off; **middle-click** picks up a part's type and turn. **Ctrl+Z** undoes your last
+  change.
+- **Right-drag** circles round, **middle-drag** or **WASD** slides the view, the **wheel** zooms. **Tab** switches between
+  the vehicle and the trailer. **B** or **Esc**: done.
+- Locked parts show their price in the bar: click one to unlock it from the bank (like at the bins).
+- Everyone can build at the same time. Build mode closes by itself if the vehicle drives off.
+
 ## Controls
 
 | Key | Action |
@@ -250,6 +266,7 @@ Your Godot .NET build opens this project fine; GDScript works in both builds.
 | Q | Rotate the part you're holding, or pick which part to take from a spare-part crate. At a winch: hold to let out |
 | Shift | Fire the boosters (when driving) |
 | Mouse | Look |
+| B | Garage build mode (near the vehicle in the garage, hands empty); B or Esc again to finish |
 | Esc | Pause menu: settings (mouse, view, sound, window), invite friends, leave. The game keeps running for the others |
 
 ## Test multiplayer on one PC
@@ -313,6 +330,7 @@ autoload/settings.gd     This player's options (mouse, view, sound, window), sav
 autoload/sfx.gd          Plays the sound effects (autoload "Sfx")
 sounds/                  The sound effects (.wav), made by tools/gen_sounds.py
 scripts/pause_menu.gd    The Esc menu: settings, invite friends, leave, quit
+scripts/build_mode.gd    Garage build mode: orbit camera, part bar, placing with the mouse
 autoload/progress.gd     The crew's bank and unlocked parts, saved to disk (autoload "Progress")
 scenes/main.tscn         Test world, menu, player spawning
 scenes/player.tscn       Player character + MultiplayerSynchronizer
