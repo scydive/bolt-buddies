@@ -24,7 +24,8 @@ class_name Parts
 ## to manage yet.
 
 ## New types go at the end: the numbers are saved and sent over the network.
-enum Type { BLOCK, WHEEL, RAMP, BOOSTER, PANEL, BIG_WHEEL, TURBO, WINCH, HITCH, SEAT }
+enum Type { BLOCK, WHEEL, RAMP, BOOSTER, PANEL, BIG_WHEEL, TURBO, WINCH, HITCH, SEAT,
+		SLAB, SMALL_BLOCK, WEDGE, CORNER, CURVE, BEAM }
 
 const CELL_SIZE := 1.0
 ## Where the centre of cell (0, 0, 0) is, in the vehicle's space (on the bed).
@@ -41,6 +42,12 @@ const NAMES := {
 	Type.WINCH: "Winch",
 	Type.HITCH: "Tow Hitch",
 	Type.SEAT: "Seat",
+	Type.SLAB: "Slab",
+	Type.SMALL_BLOCK: "Small Block",
+	Type.WEDGE: "Wedge",
+	Type.CORNER: "Corner",
+	Type.CURVE: "Curve",
+	Type.BEAM: "Beam",
 }
 ## What unlocking a part costs from the crew's bank ($). Missing: free from the start.
 const PRICES := {
@@ -49,6 +56,9 @@ const PRICES := {
 	Type.TURBO: 120,
 	Type.WINCH: 90,
 	Type.HITCH: 60,
+	Type.CORNER: 15,
+	Type.CURVE: 25,
+	Type.BEAM: 20,
 }
 ## Mass added to the vehicle per part (kg).
 const MASS := {
@@ -62,6 +72,12 @@ const MASS := {
 	Type.WINCH: 20.0,
 	Type.HITCH: 10.0,
 	Type.SEAT: 12.0,
+	Type.SLAB: 13.0,
+	Type.SMALL_BLOCK: 4.0,
+	Type.WEDGE: 10.0,
+	Type.CORNER: 8.0,
+	Type.CURVE: 16.0,
+	Type.BEAM: 14.0,
 }
 const COLORS := {
 	Type.BLOCK: Color(0.35, 0.55, 0.85),
@@ -74,6 +90,13 @@ const COLORS := {
 	Type.WINCH: Color(0.95, 0.75, 0.15),
 	Type.HITCH: Color(0.35, 0.36, 0.4),
 	Type.SEAT: Color(0.85, 0.3, 0.35),
+	# The block family shares one colour: they're drawn together (see build_block_mesh).
+	Type.SLAB: Color(0.35, 0.55, 0.85),
+	Type.SMALL_BLOCK: Color(0.35, 0.55, 0.85),
+	Type.WEDGE: Color(0.55, 0.75, 0.35),
+	Type.CORNER: Color(0.55, 0.75, 0.35),
+	Type.CURVE: Color(0.95, 0.55, 0.25),
+	Type.BEAM: Color(0.55, 0.58, 0.62),
 }
 
 const CHUNK_SIZE := 0.5
@@ -90,6 +113,12 @@ const FULL_CHUNKS := {
 	Type.WINCH: 0x0F,
 	Type.HITCH: 0x0F,
 	Type.SEAT: 0x0F,
+	Type.SLAB: 0x0F,
+	Type.SMALL_BLOCK: 0x01,
+	Type.WEDGE: 0x0F,
+	Type.CORNER: 0x0F,
+	Type.CURVE: 0x0F,
+	Type.BEAM: 0x0F,
 }
 ## With fewer chunks than this left, the rest of the part breaks off.
 const MIN_CHUNKS := {
@@ -103,6 +132,12 @@ const MIN_CHUNKS := {
 	Type.WINCH: 1,
 	Type.HITCH: 1,
 	Type.SEAT: 1,
+	Type.SLAB: 2,
+	Type.SMALL_BLOCK: 1,
+	Type.WEDGE: 1,
+	Type.CORNER: 1,
+	Type.CURVE: 1,
+	Type.BEAM: 1,
 }
 ## How round the outside edges of blocks are (m).
 const BLOCK_ROUNDING := 0.12
@@ -127,6 +162,18 @@ const HITCH_BALL := Vector3(0.0, -0.02, -0.6)
 const SEAT_POINT := Vector3(0.0, -0.5, 0.08)
 ## A panel is a thin wall on one side of its cell (the side its -Z faces).
 const PANEL_THICKNESS := 0.25
+## A beam is a long square bar along its Z.
+const BEAM_LENGTH := 2.0
+const BEAM_THICKNESS := 0.4
+
+## The block family: made of 0.5 m chunks like the block, just fewer of them
+## (chunks across x, y, z). Lined up with the grid they all melt together.
+const CHUNK_LAYOUT := {
+	Type.BLOCK: Vector3i(2, 2, 2),
+	Type.RAMP: Vector3i(2, 2, 2),
+	Type.SLAB: Vector3i(2, 1, 2),
+	Type.SMALL_BLOCK: Vector3i(1, 1, 1),
+}
 
 ## The solid parts of each part, as boxes [centre, size] in the part's own space.
 ## Two parts' solids may not overlap (see Vehicle.can_place_part).
@@ -143,6 +190,12 @@ const SOLIDS := {
 	# Wheels hang below their mount point by the suspension's rest length.
 	Type.WHEEL: [[Vector3(0, -0.3, 0), Vector3(0.35, 0.9, 0.9)]],
 	Type.BIG_WHEEL: [[Vector3(0, -0.35, 0), Vector3(0.45, 1.4, 1.4)]],
+	Type.SLAB: [[Vector3.ZERO, Vector3(1.0, 0.5, 1.0)]],
+	Type.SMALL_BLOCK: [[Vector3.ZERO, Vector3.ONE * 0.5]],
+	Type.WEDGE: [[Vector3.ZERO, Vector3(1.0, 0.5, 1.0)]],
+	Type.CORNER: [[Vector3.ZERO, Vector3.ONE]],
+	Type.CURVE: [[Vector3.ZERO, Vector3.ONE]],
+	Type.BEAM: [[Vector3.ZERO, Vector3(BEAM_THICKNESS, BEAM_THICKNESS, BEAM_LENGTH)]],
 }
 ## Where a part holds on to what it's attached to: a new part must touch another
 ## part (or the bed) with one of these. Missing: the same as its solids. Wheels
@@ -157,6 +210,44 @@ const MOUNTS := {
 	Type.HITCH: [[Vector3.ZERO, Vector3.ONE]],
 	Type.SEAT: [[Vector3.ZERO, Vector3.ONE]],
 }
+
+
+## A block, slab or small block: chunky, rounded, drawn together when lined up.
+static func is_blocky(type: int) -> bool:
+	return type == Type.BLOCK or type == Type.SLAB or type == Type.SMALL_BLOCK
+
+
+## Simple solid shapes (wedge, corner, curve, beam), each made of convex hulls
+## [points] in the part's own space. Their chunk bits are hit points.
+static func hulls(type: int) -> Array:
+	match type:
+		Type.WEDGE: # A low ramp, rising to the back (-Z) like the ramp.
+			return [_points([[-0.5, -0.25, -0.5], [0.5, -0.25, -0.5], [-0.5, -0.25, 0.5],
+					[0.5, -0.25, 0.5], [-0.5, 0.25, -0.5], [0.5, 0.25, -0.5]])]
+		Type.CORNER: # Where two ramps meet: rising to the back left corner.
+			return [_points([[-0.5, -0.5, -0.5], [0.5, -0.5, -0.5], [-0.5, -0.5, 0.5],
+					[0.5, -0.5, 0.5], [-0.5, 0.5, -0.5]])]
+		Type.CURVE: # A quarter round, curving down to the front (+Z): rounded noses and backs.
+			var points := PackedVector3Array()
+			for x: float in [-0.5, 0.5]:
+				points.append(Vector3(x, -0.5, -0.5))
+				for step in 7:
+					var angle := step * PI / 12.0
+					points.append(Vector3(x, -0.5 + sin(angle), -0.5 + cos(angle)))
+			return [points]
+		Type.BEAM:
+			var h := BEAM_THICKNESS * 0.5
+			var l := BEAM_LENGTH * 0.5
+			return [_points([[-h, -h, -l], [h, -h, -l], [-h, h, -l], [h, h, -l],
+					[-h, -h, l], [h, -h, l], [-h, h, l], [h, h, l]])]
+	return []
+
+
+static func _points(list: Array) -> PackedVector3Array:
+	var points := PackedVector3Array()
+	for p: Array in list:
+		points.append(Vector3(p[0], p[1], p[2]))
+	return points
 
 
 static func is_wheel(type: int) -> bool:
@@ -201,12 +292,14 @@ static func cell_placement(cell: Vector3i, rotation_steps := 0) -> Transform3D:
 ## Is this placement lined up with the chunk grid (turned in whole quarter turns
 ## about the vehicle's axes, and on a half-metre step)? Blocks placed like that
 ## blend into their neighbours (see build_block_mesh).
-static func is_grid_aligned(placement: Transform3D) -> bool:
+static func is_grid_aligned(placement: Transform3D, type := Type.BLOCK) -> bool:
 	for axis in 3:
 		var column := placement.basis[axis]
 		if absf(maxf(absf(column.x), maxf(absf(column.y), absf(column.z))) - 1.0) > 0.001:
 			return false
-	var offset := (placement.origin - GRID_ORIGIN) / CHUNK_SIZE
+	# Its first chunk's middle must be a chunk middle on the grid.
+	var first := placement.origin + placement.basis * chunk_offset(0, type) - GRID_ORIGIN
+	var offset := first / CHUNK_SIZE - Vector3.ONE * 0.5
 	return offset.distance_to(offset.round()) < 0.01
 
 
@@ -268,12 +361,36 @@ static func boxes_overlap(a: Transform3D, a_half: Vector3, b: Transform3D, b_hal
 ## Do this part's chunks have their own shapes (blocks, ramps)? If not (wheels,
 ## boosters), its chunk bits are only hit points.
 static func has_chunk_shapes(type: int) -> bool:
-	return type == Type.BLOCK or type == Type.RAMP
+	return is_blocky(type) or type == Type.RAMP
+
+
+## Which chunk chunk i of a part of `type` is: x, y, z counted in its layout
+## (see CHUNK_LAYOUT; for a block that's the octant, i = x + 2y + 4z).
+static func chunk_coords(i: int, type := Type.BLOCK) -> Vector3i:
+	var layout: Vector3i = CHUNK_LAYOUT.get(type, Vector3i(2, 2, 2))
+	return Vector3i(i % layout.x, (i / layout.x) % layout.y, i / (layout.x * layout.y))
 
 
 ## Centre of chunk i, in the part's own space (before rotation).
-static func chunk_offset(i: int) -> Vector3:
-	return Vector3((i & 1) - 0.5, ((i >> 1) & 1) - 0.5, ((i >> 2) & 1) - 0.5) * CHUNK_SIZE
+static func chunk_offset(i: int, type := Type.BLOCK) -> Vector3:
+	var layout: Vector3i = CHUNK_LAYOUT.get(type, Vector3i(2, 2, 2))
+	return (Vector3(chunk_coords(i, type)) - (Vector3(layout) - Vector3.ONE) * 0.5) * CHUNK_SIZE
+
+
+## How many chunks a part of `type` has (block family) .
+static func chunk_count(type: int) -> int:
+	var layout: Vector3i = CHUNK_LAYOUT.get(type, Vector3i(2, 2, 2))
+	return layout.x * layout.y * layout.z
+
+
+## A block-family part drawn on its own: its chunks as one rounded shape.
+static func blocky_mesh(type: int, chunks := -1) -> ArrayMesh:
+	var layout: Vector3i = CHUNK_LAYOUT[type]
+	var own := {}
+	for i in chunk_count(type):
+		if chunks < 0 or chunks & (1 << i):
+			own[chunk_coords(i, type)] = true
+	return build_block_mesh(own, -Vector3(layout) * CHUNK_SIZE * 0.5)
 
 
 static func count_chunks(mask: int) -> int:
@@ -287,8 +404,8 @@ static func count_chunks(mask: int) -> int:
 ## Which chunk of the vehicle-wide chunk grid chunk i of a part fills, for a
 ## part lined up with the grid (is_grid_aligned). (The grid has 2x2x2 chunks per
 ## building cell; see build_block_mesh.)
-static func chunk_grid_cell(placement: Transform3D, i: int) -> Vector3i:
-	var local := placement.origin - GRID_ORIGIN + placement.basis * chunk_offset(i)
+static func chunk_grid_cell(placement: Transform3D, i: int, type := Type.BLOCK) -> Vector3i:
+	var local := placement.origin - GRID_ORIGIN + placement.basis * chunk_offset(i, type)
 	return Vector3i((local / CHUNK_SIZE).floor())
 
 
@@ -313,20 +430,30 @@ static func build(type: Type, placement: Transform3D, chunks := -1, look_seed :=
 	var missing := count_chunks(full) - count_chunks(chunks)
 
 	match type:
-		Type.BLOCK:
-			if not is_grid_aligned(placement):
-				var own := {}
-				for i in 8:
-					if chunks & (1 << i):
-						own[Vector3i(i & 1, (i >> 1) & 1, (i >> 2) & 1)] = true
-				visual.add_child(_mesh(build_block_mesh(own, -Vector3.ONE * CHUNK_SIZE), COLORS[type]))
+		Type.BLOCK, Type.SLAB, Type.SMALL_BLOCK:
+			if not is_grid_aligned(placement, type):
+				visual.add_child(_mesh(blocky_mesh(type, chunks), COLORS[type]))
 			if chunks == full: # Whole: one box is cheaper than eight.
-				result.shapes.append(_shape(_box_shape(Vector3.ONE), placement))
+				result.shapes.append(_shape(_box_shape(Vector3(CHUNK_LAYOUT[type]) * CHUNK_SIZE), placement))
 			else:
-				for i in 8:
+				for i in chunk_count(type):
 					if chunks & (1 << i):
 						var box := _box_shape(Vector3.ONE * CHUNK_SIZE)
-						result.shapes.append(_shape(box, placement * Transform3D(Basis(), chunk_offset(i))))
+						result.shapes.append(_shape(box, placement * Transform3D(Basis(), chunk_offset(i, type))))
+		Type.WEDGE, Type.CORNER, Type.CURVE, Type.BEAM:
+			var look := Node3D.new()
+			visual.add_child(look)
+			var color := _battered_color(COLORS[type], missing)
+			for points: PackedVector3Array in hulls(type):
+				look.add_child(_mesh(hull_mesh(points), color))
+				result.shapes.append(_shape(_convex_shape(points), placement))
+			if type == Type.BEAM: # Darker ends, so you can see which way it runs.
+				for end: float in [-1.0, 1.0]:
+					var cap := _mesh(_box_mesh(Vector3.ONE * (BEAM_THICKNESS + 0.02) * Vector3(1, 1, 0.1)),
+							color.darkened(0.35))
+					cap.position = Vector3(0, 0, end * (BEAM_LENGTH * 0.5 - 0.02))
+					look.add_child(cap)
+			_batter(look, missing, look_seed)
 		Type.RAMP:
 			if chunks == full:
 				visual.add_child(_mesh(hull_mesh(_ramp_points()), COLORS[type]))
@@ -543,10 +670,10 @@ static func _build_wheel(result: Dictionary, type: Type, missing: int, look_seed
 static func build_preview(type: Type) -> Node3D:
 	var built := build(type, Transform3D(Basis(), cell_to_local(Vector3i.ZERO)))
 	var root := Node3D.new()
-	if type == Type.BLOCK:
-		root.add_child(_mesh(block_mesh_of_one(), COLORS[type]))
-	if type == Type.BLOCK and built.visual.get_child_count() > 0:
-		built.visual.get_child(0).free() # Its own mesh (not drawn as one, there's no vehicle).
+	if is_blocky(type):
+		root.add_child(_mesh(blocky_mesh(type), COLORS[type]))
+		for child in built.visual.get_children():
+			child.free() # Its own mesh, if it made one (we just made ours).
 	var source: Node3D = built.wheel if built.wheel else built.visual
 	for child in source.get_children():
 		if child == built.flame or child == built.trail:
@@ -598,7 +725,7 @@ static func build_chunk_debris(type: Type, i: int, world_transform: Transform3D,
 		mesh = hull_mesh(points)
 	else:
 		mesh = _chunk_mesh()
-		center = chunk_offset(i) if type == Type.BLOCK else Vector3.ZERO
+		center = chunk_offset(i, type) if is_blocky(type) else Vector3.ZERO
 	var look := _mesh(mesh, COLORS[type])
 	if not has_chunk_shapes(type):
 		look.scale = Vector3.ONE * 0.6 # A small chip off a wheel or booster.

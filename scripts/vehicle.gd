@@ -1023,7 +1023,7 @@ func _check_for_crash(delta: float) -> void:
 			if part.chunks & (1 << i):
 				var where: Vector3 = part.placement.origin
 				if Parts.has_chunk_shapes(part.type):
-					where = part.placement * Parts.chunk_offset(i)
+					where = part.placement * Parts.chunk_offset(i, part.type)
 				chunks.append({id = id, bit = 1 << i, where = where})
 	# The impact is at the chunk furthest out on that side. Knock off the chunks
 	# closest to it: the furthest out first, and less the further off to the side.
@@ -1394,10 +1394,10 @@ func _on_parts_changed() -> void:
 				/ Parts.count_chunks(Parts.FULL_CHUNKS[part.type])
 		# Blocks on the grid melt together into one smooth shape. (Ones off the
 		# grid draw themselves.)
-		if part.type == Parts.Type.BLOCK and Parts.is_grid_aligned(part.placement):
-			for i in 8:
+		if Parts.is_blocky(part.type) and Parts.is_grid_aligned(part.placement, part.type):
+			for i in Parts.chunk_count(part.type):
 				if part.chunks & (1 << i):
-					block_chunks[Parts.chunk_grid_cell(part.placement, i)] = true
+					block_chunks[Parts.chunk_grid_cell(part.placement, i, part.type)] = true
 	mass = total
 	_check_hitch()
 	_check_seats()

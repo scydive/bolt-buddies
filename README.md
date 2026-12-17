@@ -233,6 +233,13 @@ Your Godot .NET build opens this project fine; GDScript works in both builds.
   seat while someone else drives.
 - If your seat breaks off in a crash, or someone takes it, you're on your feet again.
 
+**More shapes (build mode)**
+- **Slab** (1 x 0.5 x 1) and **Small Block** (0.5 m cube): the block's little siblings. Lined up with the grid they
+  melt into the blocks next to them, and they chip the same way.
+- **Wedge**: a low ramp, half as tall. **Corner** ($15): where two ramps meet. **Curve** ($25): a quarter round,
+  for rounded noses and backs. **Beam** ($20): a 2 m bar, for frames and outriggers that stick out past the bed.
+- These are in the build mode bar (top row); the bins in the garage still hold the original parts.
+
 **Garage build mode**
 - In the garage, stand near the vehicle (or trailer) with empty hands and press **B**. The camera leaves your bean
   and circles the vehicle, and the mouse cursor shows. Your bean waits where it is.

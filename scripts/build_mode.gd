@@ -44,11 +44,15 @@ const FINE_TURN := PI / 12.0
 ## How far the cursor ray reaches (m).
 const RAY_LENGTH := 80.0
 const HOVER_COLOR := Color(1.0, 1.0, 1.0, 0.18)
-## Parts in the bar, in order (keys 1-9, then 0).
+## Parts in the bar: the body row (keys 1-9, then 0), then the gear row
+## (Shift + 1-9).
 const PALETTE: Array[int] = [
-	Parts.Type.BLOCK, Parts.Type.RAMP, Parts.Type.PANEL, Parts.Type.WHEEL, Parts.Type.BIG_WHEEL,
-	Parts.Type.BOOSTER, Parts.Type.TURBO, Parts.Type.SEAT, Parts.Type.WINCH, Parts.Type.HITCH,
+	Parts.Type.BLOCK, Parts.Type.SLAB, Parts.Type.SMALL_BLOCK, Parts.Type.RAMP, Parts.Type.WEDGE,
+	Parts.Type.CORNER, Parts.Type.CURVE, Parts.Type.BEAM, Parts.Type.PANEL, Parts.Type.SEAT,
+	Parts.Type.WHEEL, Parts.Type.BIG_WHEEL, Parts.Type.BOOSTER, Parts.Type.TURBO,
+	Parts.Type.WINCH, Parts.Type.HITCH,
 ]
+const ROW_LENGTH := 10
 
 var active := false
 ## The vehicle the camera circles. (You can build on any vehicle the cursor is over.)
@@ -92,7 +96,7 @@ var _hover_material: StandardMaterial3D
 
 var _title: Label
 var _status: Label
-var _bar: HBoxContainer
+var _bar: GridContainer
 var _buttons := {} # part type -> Button
 
 
@@ -324,9 +328,13 @@ func _handle_key(event: InputEventKey) -> bool:
 			mirror = not mirror
 		KEY_X, KEY_DELETE:
 			take_aimed()
+		KEY_BRACKETLEFT, KEY_BRACKETRIGHT:
+			_cycle(1 if key == KEY_BRACKETRIGHT else -1)
 		_:
 			if key >= KEY_0 and key <= KEY_9:
 				var index := 9 if key == KEY_0 else key - KEY_1
+				if event.shift_pressed:
+					index += ROW_LENGTH
 				if index < PALETTE.size():
 					select(PALETTE[index])
 				return true
@@ -378,6 +386,16 @@ func _handle_mouse_motion(event: InputEventMouseMotion) -> void:
 
 
 # --- Actions ------------------------------------------------------------------
+
+## The next (or previous) unlocked part in the bar.
+func _cycle(direction: int) -> void:
+	var index := PALETTE.find(selected)
+	for step in PALETTE.size():
+		index = posmod(index + direction, PALETTE.size())
+		if Progress.is_unlocked(PALETTE[index]):
+			select(PALETTE[index])
+			return
+
 
 func select(type: int) -> void:
 	if not Parts.NAMES.has(type):
@@ -555,7 +573,7 @@ func _build_ui() -> void:
 	top.add_child(_title)
 	var help := _label(17)
 	help.text = "LMB place   RMB take (drag: look round)   MMB pick (drag: slide)   Wheel zoom   WASD move\n" \
-			+ "Q/E turn   R/F tip   Z/C roll   Shift fine   T straighten   G snap   M mirror   Ctrl+Z undo   Tab other vehicle   B done"
+			+ "1-0 / Shift+1-6 / [ ] part   Q/E turn   R/F tip   Z/C roll   Shift fine   T straighten   G snap   M mirror   Ctrl+Z undo   Tab other vehicle   B done"
 	top.add_child(help)
 	_status = _label(20)
 	top.add_child(_status)
@@ -566,15 +584,18 @@ func _build_ui() -> void:
 	bottom.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	bottom.offset_bottom = -16
 	add_child(bottom)
-	_bar = HBoxContainer.new()
-	_bar.add_theme_constant_override("separation", 6)
+	_bar = GridContainer.new()
+	_bar.columns = ROW_LENGTH
+	_bar.add_theme_constant_override("h_separation", 5)
+	_bar.add_theme_constant_override("v_separation", 5)
 	bottom.add_child(_bar)
 	for i in PALETTE.size():
 		var type := PALETTE[i]
 		var button := Button.new()
 		button.toggle_mode = true
 		button.focus_mode = Control.FOCUS_NONE
-		button.custom_minimum_size = Vector2(96, 56)
+		button.custom_minimum_size = Vector2(104, 46)
+		button.add_theme_font_size_override("font_size", 14)
 		button.pressed.connect(select.bind(type))
 		_bar.add_child(button)
 		_buttons[type] = button
@@ -597,7 +618,10 @@ func _refresh_bar() -> void:
 		var button: Button = _buttons.get(type)
 		if button == null:
 			continue
-		var key := "0" if i == 9 else str(i + 1)
+		var column := i % ROW_LENGTH
+		var key := "0" if column == 9 else str(column + 1)
+		if i >= ROW_LENGTH:
+			key = "Shift+" + key
 		var name_: String = Parts.NAMES[type]
 		if Progress.is_unlocked(type):
 			button.text = "%s\n%s" % [key, name_]
