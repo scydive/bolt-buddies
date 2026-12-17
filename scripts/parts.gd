@@ -1,9 +1,12 @@
 class_name Parts
-## The catalog of buildable vehicle parts, and the building grid.
+## The catalog of buildable vehicle parts.
 ##
-## Parts snap to a grid of 1 m cells in the vehicle's own space. Cell (0, 0, 0)
-## sits on top of the middle of the bed. The bed itself fills the cells at
-## y = -1 (see Vehicle.BED_CELLS).
+## A part can go anywhere on a vehicle, turned any way: its placement is a
+## Transform3D in the vehicle's own space (see Vehicle.parts). The old 1 m
+## building grid still exists for snapping (and for building out in the field):
+## cell (0, 0, 0) sits on top of the middle of the bed, and the bed fills the
+## cells at y = -1. Parts are about one cell big; SOLIDS and MOUNTS describe
+## their shape as boxes, for checking where a part fits (Vehicle.can_place_part).
 ##
 ## Chunks: blocks and ramps are made of chunks, the cell split 2x2x2 (0.5 m
 ## each). Crashes knock chunks off, so parts get dented instead of always
@@ -12,9 +15,10 @@ class_name Parts
 ## (0 = the minus side), in the part's own space before rotation. Wheels and
 ## boosters have nothing to chip off; their bits are just hit points.
 ##
-## Blocks aren't drawn one by one: the vehicle draws all its block chunks as one
-## mesh (build_block_mesh), rounded on the outside only, so touching blocks
-## blend into one smooth surface.
+## Blocks lined up with the grid aren't drawn one by one: the vehicle draws all
+## their chunks as one mesh (build_block_mesh), rounded on the outside only, so
+## touching blocks blend into one smooth surface. A block turned or moved off
+## the grid draws itself.
 ##
 ## Every part is built from simple shapes in code here, so there are no assets
 ## to manage yet.
@@ -124,6 +128,36 @@ const SEAT_POINT := Vector3(0.0, -0.5, 0.08)
 ## A panel is a thin wall on one side of its cell (the side its -Z faces).
 const PANEL_THICKNESS := 0.25
 
+## The solid parts of each part, as boxes [centre, size] in the part's own space.
+## Two parts' solids may not overlap (see Vehicle.can_place_part).
+const SOLIDS := {
+	Type.BLOCK: [[Vector3.ZERO, Vector3.ONE]],
+	Type.RAMP: [[Vector3.ZERO, Vector3.ONE]],
+	Type.BOOSTER: [[Vector3.ZERO, Vector3(0.6, 0.6, 0.9)]],
+	Type.TURBO: [[Vector3.ZERO, Vector3(0.68, 0.68, 0.9)]],
+	Type.PANEL: [[Vector3(0, 0, -0.375), Vector3(1.0, 0.98, 0.25)]],
+	Type.WINCH: [[Vector3(0, -0.22, 0), Vector3(0.9, 0.55, 0.8)]],
+	Type.HITCH: [[Vector3(0, -0.05, -0.25), Vector3(0.6, 0.3, 0.3)]],
+	Type.SEAT: [[Vector3(0, -0.34, 0), Vector3(0.72, 0.32, 0.7)],
+			[Vector3(0, 0.08, -0.3), Vector3(0.72, 0.7, 0.16)]],
+	# Wheels hang below their mount point by the suspension's rest length.
+	Type.WHEEL: [[Vector3(0, -0.3, 0), Vector3(0.35, 0.9, 0.9)]],
+	Type.BIG_WHEEL: [[Vector3(0, -0.35, 0), Vector3(0.45, 1.4, 1.4)]],
+}
+## Where a part holds on to what it's attached to: a new part must touch another
+## part (or the bed) with one of these. Missing: the same as its solids. Wheels
+## and boosters reach out to the whole cell around them, so one can sit a little
+## way off the side of the vehicle, on an axle or a bracket.
+const MOUNTS := {
+	Type.WHEEL: [[Vector3.ZERO, Vector3.ONE]],
+	Type.BIG_WHEEL: [[Vector3.ZERO, Vector3.ONE]],
+	Type.BOOSTER: [[Vector3.ZERO, Vector3.ONE]],
+	Type.TURBO: [[Vector3.ZERO, Vector3.ONE]],
+	Type.WINCH: [[Vector3.ZERO, Vector3.ONE]],
+	Type.HITCH: [[Vector3.ZERO, Vector3.ONE]],
+	Type.SEAT: [[Vector3.ZERO, Vector3.ONE]],
+}
+
 
 static func is_wheel(type: int) -> bool:
 	return type == Type.WHEEL or type == Type.BIG_WHEEL
@@ -159,6 +193,78 @@ static func rotation_basis(rotation_steps: int) -> Basis:
 	return Basis(Vector3.UP, rotation_steps * PI * 0.5)
 
 
+## Where a part in grid cell `cell`, turned `rotation_steps` quarter turns, sits.
+static func cell_placement(cell: Vector3i, rotation_steps := 0) -> Transform3D:
+	return Transform3D(rotation_basis(rotation_steps), cell_to_local(cell))
+
+
+## Is this placement lined up with the chunk grid (turned in whole quarter turns
+## about the vehicle's axes, and on a half-metre step)? Blocks placed like that
+## blend into their neighbours (see build_block_mesh).
+static func is_grid_aligned(placement: Transform3D) -> bool:
+	for axis in 3:
+		var column := placement.basis[axis]
+		if absf(maxf(absf(column.x), maxf(absf(column.y), absf(column.z))) - 1.0) > 0.001:
+			return false
+	var offset := (placement.origin - GRID_ORIGIN) / CHUNK_SIZE
+	return offset.distance_to(offset.round()) < 0.01
+
+
+## Wheels always stand upright and face forward (a VehicleWheel3D can't be
+## tilted): only where they go counts.
+static func clean_placement(type: int, placement: Transform3D) -> Transform3D:
+	if is_wheel(type):
+		return Transform3D(Basis(), placement.origin)
+	return Transform3D(placement.basis.orthonormalized(), placement.origin)
+
+
+static func solids(type: int) -> Array:
+	return SOLIDS.get(type, [[Vector3.ZERO, Vector3.ONE]])
+
+
+static func mounts(type: int) -> Array:
+	return MOUNTS.get(type, solids(type))
+
+
+## How far the part reaches from its origin in `direction` (part space), going
+## by its mount boxes: where it touches a surface it's placed against.
+static func reach(type: int, direction: Vector3) -> float:
+	var best := -INF
+	for box: Array in mounts(type):
+		var center: Vector3 = box[0]
+		var half: Vector3 = box[1] * 0.5
+		best = maxf(best, center.dot(direction) + absf(direction.x) * half.x
+				+ absf(direction.y) * half.y + absf(direction.z) * half.z)
+	return best
+
+
+## Do two boxes overlap? Each is a placement (centre and turn) and half its size.
+## (Separating axis test: they don't overlap if some axis keeps them apart.)
+static func boxes_overlap(a: Transform3D, a_half: Vector3, b: Transform3D, b_half: Vector3) -> bool:
+	var to_b := b.origin - a.origin
+	var a_axes := [a.basis.x.normalized(), a.basis.y.normalized(), a.basis.z.normalized()]
+	var b_axes := [b.basis.x.normalized(), b.basis.y.normalized(), b.basis.z.normalized()]
+	# Quick out: too far apart for even their corners to meet.
+	if to_b.length() > a_half.length() + b_half.length():
+		return false
+	var axes: Array[Vector3] = []
+	axes.append_array(a_axes)
+	axes.append_array(b_axes)
+	for i in 3:
+		for j in 3:
+			var cross: Vector3 = a_axes[i].cross(b_axes[j])
+			if cross.length_squared() > 1e-6:
+				axes.append(cross.normalized())
+	for axis in axes:
+		var ra := absf(a_axes[0].dot(axis)) * a_half.x + absf(a_axes[1].dot(axis)) * a_half.y \
+				+ absf(a_axes[2].dot(axis)) * a_half.z
+		var rb := absf(b_axes[0].dot(axis)) * b_half.x + absf(b_axes[1].dot(axis)) * b_half.y \
+				+ absf(b_axes[2].dot(axis)) * b_half.z
+		if absf(to_b.dot(axis)) > ra + rb:
+			return false
+	return true
+
+
 ## Do this part's chunks have their own shapes (blocks, ramps)? If not (wheels,
 ## boosters), its chunk bits are only hit points.
 static func has_chunk_shapes(type: int) -> bool:
@@ -178,33 +284,42 @@ static func count_chunks(mask: int) -> int:
 	return count
 
 
-## Which chunk of the vehicle-wide chunk grid chunk i of a part fills.
-## (The grid has 2x2x2 chunks per building cell; see build_block_mesh.)
-static func chunk_grid_cell(cell: Vector3i, rotation_steps: int, i: int) -> Vector3i:
-	var local := Vector3(cell) * CELL_SIZE + rotation_basis(rotation_steps) * chunk_offset(i)
+## Which chunk of the vehicle-wide chunk grid chunk i of a part fills, for a
+## part lined up with the grid (is_grid_aligned). (The grid has 2x2x2 chunks per
+## building cell; see build_block_mesh.)
+static func chunk_grid_cell(placement: Transform3D, i: int) -> Vector3i:
+	var local := placement.origin - GRID_ORIGIN + placement.basis * chunk_offset(i)
 	return Vector3i((local / CHUNK_SIZE).floor())
 
 
-## Builds a part placed in `cell`, in the vehicle's space. Returns:
+## Builds a part at `placement`, in the vehicle's space. Returns:
 ## - "visual": Node3D with the meshes (add it as a child of the vehicle)
 ## - "shapes": CollisionShape3Ds (add them as direct children of the vehicle body)
 ## - "wheel": a VehicleWheel3D for wheels (add it to the vehicle), else null
 ## - "flame": the booster flame Node3D (show it while boosting), else null
 ## - "trail": the booster's fire-and-smoke particles (emit while boosting), else null
-## - "visual" of a block is empty: the vehicle draws all its blocks together.
+## - "visual" of a block lined up with the grid is empty: the vehicle draws
+##   those together. Other blocks draw themselves.
 ## `chunks` is what's left of the part (see FULL_CHUNKS); -1 means all of it.
-static func build(type: Type, cell: Vector3i, rotation_steps: int, chunks := -1) -> Dictionary:
+## `look_seed` makes each part's dents a little different (use its id).
+static func build(type: Type, placement: Transform3D, chunks := -1, look_seed := 0) -> Dictionary:
 	var full: int = FULL_CHUNKS[type]
 	chunks = full if chunks < 0 else chunks & full
-	var placement := Transform3D(rotation_basis(rotation_steps), cell_to_local(cell))
+	placement = clean_placement(type, placement)
 	var result := {visual = Node3D.new(), shapes = [], wheel = null, flame = null, trail = null}
 	var visual: Node3D = result.visual
-	visual.name = "%s_%d_%d_%d" % [NAMES[type], cell.x, cell.y, cell.z]
+	visual.name = "%s_%d" % [NAMES[type], look_seed]
 	visual.transform = placement
 	var missing := count_chunks(full) - count_chunks(chunks)
 
 	match type:
 		Type.BLOCK:
+			if not is_grid_aligned(placement):
+				var own := {}
+				for i in 8:
+					if chunks & (1 << i):
+						own[Vector3i(i & 1, (i >> 1) & 1, (i >> 2) & 1)] = true
+				visual.add_child(_mesh(build_block_mesh(own, -Vector3.ONE * CHUNK_SIZE), COLORS[type]))
 			if chunks == full: # Whole: one box is cheaper than eight.
 				result.shapes.append(_shape(_box_shape(Vector3.ONE), placement))
 			else:
@@ -223,15 +338,15 @@ static func build(type: Type, cell: Vector3i, rotation_steps: int, chunks := -1)
 						visual.add_child(_mesh(hull_mesh(points), COLORS[type]))
 						result.shapes.append(_shape(_convex_shape(points), placement))
 		Type.BOOSTER, Type.TURBO:
-			_build_thruster(result, type, missing, cell, placement)
+			_build_thruster(result, type, missing, look_seed, placement)
 		Type.WHEEL, Type.BIG_WHEEL:
-			_build_wheel(result, type, missing, cell, placement)
+			_build_wheel(result, type, missing, look_seed, placement)
 		Type.WINCH:
-			_build_winch(result, missing, cell, placement)
+			_build_winch(result, missing, look_seed, placement)
 		Type.HITCH:
-			_build_hitch(result, missing, cell, placement)
+			_build_hitch(result, missing, look_seed, placement)
 		Type.SEAT:
-			_build_seat(result, missing, cell, placement)
+			_build_seat(result, missing, look_seed, placement)
 		Type.PANEL:
 			var look := Node3D.new()
 			visual.add_child(look)
@@ -245,7 +360,7 @@ static func build(type: Type, cell: Vector3i, rotation_steps: int, chunks := -1)
 						COLORS[type].darkened(0.3))
 				bar.position = Vector3(0, y, -0.5 + PANEL_THICKNESS + 0.02)
 				look.add_child(bar)
-			_batter(look, missing, cell)
+			_batter(look, missing, look_seed)
 			# A bit wider than it looks, so panels side by side have no seam for
 			# loot to squeeze through.
 			var solid := Vector3(CELL_SIZE * 1.02, CELL_SIZE * 0.98, PANEL_THICKNESS)
@@ -254,7 +369,7 @@ static func build(type: Type, cell: Vector3i, rotation_steps: int, chunks := -1)
 	return result
 
 
-static func _build_thruster(result: Dictionary, type: Type, missing: int, cell: Vector3i,
+static func _build_thruster(result: Dictionary, type: Type, missing: int, look_seed: int,
 		placement: Transform3D) -> void:
 	var visual: Node3D = result.visual
 	var turbo := type == Type.TURBO
@@ -286,7 +401,7 @@ static func _build_thruster(result: Dictionary, type: Type, missing: int, cell: 
 		stripe.rotation_degrees = Vector3(90, 0, 0)
 		stripe.position = Vector3(0, 0, 0.05)
 		look.add_child(stripe)
-	_batter(look, missing, cell)
+	_batter(look, missing, look_seed)
 	var flame_color := Color(0.75, 0.45, 1.0) if turbo else Color(1.0, 0.6, 0.1)
 	var flame := _mesh(_cylinder_mesh(radius - 0.1, 1.1 if turbo else 0.8, 0.02), flame_color, true)
 	flame.rotation_degrees = Vector3(-90, 0, 0)
@@ -302,7 +417,7 @@ static func _build_thruster(result: Dictionary, type: Type, missing: int, cell: 
 
 
 ## A winch: a drum with rope wound on it, between two side plates on a base.
-static func _build_winch(result: Dictionary, missing: int, cell: Vector3i,
+static func _build_winch(result: Dictionary, missing: int, look_seed: int,
 		placement: Transform3D) -> void:
 	var look := Node3D.new()
 	result.visual.add_child(look)
@@ -328,13 +443,13 @@ static func _build_winch(result: Dictionary, missing: int, cell: Vector3i,
 	var crank := _mesh(_box_mesh(Vector3(0.06, 0.3, 0.06)), color.darkened(0.3))
 	crank.position = Vector3(0.45, -0.18, 0)
 	look.add_child(crank)
-	_batter(look, missing, cell)
+	_batter(look, missing, look_seed)
 	result.shapes.append(_shape(_box_shape(Vector3(0.9, 0.55, 0.8)),
 			placement * Transform3D(Basis(), Vector3(0, -0.22, 0))))
 
 
 ## A tow hitch: a plate, a bar sticking out the back (-Z) and a ball on top of its end.
-static func _build_hitch(result: Dictionary, missing: int, cell: Vector3i,
+static func _build_hitch(result: Dictionary, missing: int, look_seed: int,
 		placement: Transform3D) -> void:
 	var look := Node3D.new()
 	result.visual.add_child(look)
@@ -349,13 +464,13 @@ static func _build_hitch(result: Dictionary, missing: int, cell: Vector3i,
 	var ball := _mesh(_sphere_mesh(0.1), Color(0.8, 0.8, 0.85))
 	ball.position = HITCH_BALL
 	look.add_child(ball)
-	_batter(look, missing, cell)
+	_batter(look, missing, look_seed)
 	result.shapes.append(_shape(_box_shape(Vector3(0.6, 0.3, 0.3)),
 			placement * Transform3D(Basis(), Vector3(0, -0.05, -0.25))))
 
 
 ## A seat: a cushion, a backrest on its -Z side and two armrests. It faces +Z.
-static func _build_seat(result: Dictionary, missing: int, cell: Vector3i,
+static func _build_seat(result: Dictionary, missing: int, look_seed: int,
 		placement: Transform3D) -> void:
 	var look := Node3D.new()
 	result.visual.add_child(look)
@@ -375,14 +490,14 @@ static func _build_seat(result: Dictionary, missing: int, cell: Vector3i,
 		var arm := _mesh(_box_mesh(Vector3(0.08, 0.08, 0.5)), frame)
 		arm.position = Vector3(side * 0.38, -0.02, -0.02)
 		look.add_child(arm)
-	_batter(look, missing, cell)
+	_batter(look, missing, look_seed)
 	result.shapes.append(_shape(_box_shape(Vector3(0.72, 0.32, 0.7)),
 			placement * Transform3D(Basis(), Vector3(0, -0.34, 0))))
 	result.shapes.append(_shape(_box_shape(Vector3(0.72, 0.7, 0.16)),
 			placement * Transform3D(Basis(), Vector3(0, 0.08, -0.3))))
 
 
-static func _build_wheel(result: Dictionary, type: Type, missing: int, cell: Vector3i,
+static func _build_wheel(result: Dictionary, type: Type, missing: int, look_seed: int,
 		placement: Transform3D) -> void:
 	var big := type == Type.BIG_WHEEL
 	var radius := BIG_WHEEL_RADIUS if big else WHEEL_RADIUS
@@ -393,7 +508,7 @@ static func _build_wheel(result: Dictionary, type: Type, missing: int, cell: Vec
 	wheel.name = result.visual.name
 	wheel.position = placement.origin
 	wheel.use_as_traction = true
-	wheel.use_as_steering = cell.z > 0 # Front half of the vehicle steers.
+	wheel.use_as_steering = placement.origin.z > 0.25 # Front half of the vehicle steers.
 	wheel.wheel_radius = radius
 	wheel.wheel_rest_length = 0.35 if big else 0.3
 	wheel.suspension_travel = 0.4 if big else 0.3
@@ -420,16 +535,18 @@ static func _build_wheel(result: Dictionary, type: Type, missing: int, cell: Vec
 			_battered_color(Color(0.95, 0.75, 0.2) if big else Color(0.75, 0.75, 0.8), missing))
 	hub.rotation_degrees = Vector3(0, 0, 90)
 	look.add_child(hub)
-	_batter(look, missing, cell)
+	_batter(look, missing, look_seed)
 	result.wheel = wheel
 
 
 ## Just the look of a part, centred on the origin (for previews and part bins).
 static func build_preview(type: Type) -> Node3D:
-	var built := build(type, Vector3i.ZERO, 0)
+	var built := build(type, Transform3D(Basis(), cell_to_local(Vector3i.ZERO)))
 	var root := Node3D.new()
 	if type == Type.BLOCK:
 		root.add_child(_mesh(block_mesh_of_one(), COLORS[type]))
+	if type == Type.BLOCK and built.visual.get_child_count() > 0:
+		built.visual.get_child(0).free() # Its own mesh (not drawn as one, there's no vehicle).
 	var source: Node3D = built.wheel if built.wheel else built.visual
 	for child in source.get_children():
 		if child == built.flame or child == built.trail:
@@ -708,10 +825,10 @@ static func _battered_color(color: Color, missing: int) -> Color:
 
 
 ## Knocked a bit crooked for each hit point lost (the same way on every machine).
-static func _batter(node: Node3D, missing: int, cell: Vector3i) -> void:
+static func _batter(node: Node3D, missing: int, look_seed: int) -> void:
 	if missing == 0:
 		return
-	var wobble := Vector3(sin(cell.x * 3.1 + cell.z), cos(cell.y * 2.3 + cell.x), sin(cell.z * 1.7)).normalized()
+	var wobble := Vector3(sin(look_seed * 3.1 + 0.4), cos(look_seed * 2.3 + 1.0), sin(look_seed * 1.7 + 2.0)).normalized()
 	node.rotate(wobble, 0.1 * missing)
 
 

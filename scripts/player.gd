@@ -137,13 +137,13 @@ var _tool_label: Label
 var _tool_holder: Node3D
 var _tool_shown := Tools.Tool.NONE
 var _wrench_progress := 0.0
-var _wrench_cell := Vector3i.ZERO
+var _wrench_part := -1
 var _grab_cooldown := 0.0
 ## Holding the button down with the rope out: how long (s), or -1 if not.
 var _lasso_charge := -1.0
-## The winch we stand at and could crank: [vehicle, cell], or empty.
+## The winch we stand at and could crank: [vehicle, part id], or empty.
 var _crank_target: Array = []
-## The free seat E would sit us in: [vehicle, cell, distance], or empty.
+## The free seat E would sit us in: [vehicle, part id, distance], or empty.
 var _seat_target: Array = []
 var _crank_prompt: Label3D
 var _swing_angle := 0.0
@@ -151,9 +151,9 @@ var _swing_angle := 0.0
 var _shake := 0.0
 var _driving: Vehicle = null
 ## The vehicle whose Seat part we sit in (the host decides, see Vehicle.seated),
-## and which cell that seat is in.
+## and which seat part (its id).
 var _seated: Vehicle = null
-var _seat_cell := Vector3i.ZERO
+var _seat_id := 0
 ## The vehicle we're standing on (or jumping above), or null.
 var _riding: Vehicle = null
 ## The vehicle we ride was just put somewhere else (see _carry_with_vehicle()).
@@ -170,8 +170,11 @@ var _getup_left := 0.0
 # Building (owner only)
 var _held_rotation := 0
 var _aim_vehicle: Vehicle = null
-var _aim_place_cell := Vector3i.ZERO
-var _aim_take_cell := Vector3i.ZERO
+## Where the part in our hands would go (vehicle space), and whether it fits.
+var _aim_placement := Transform3D()
+var _aim_fits := false
+## The part we aim at (to take or fix), or -1.
+var _aim_take_id := -1
 var _ghost: Node3D = null
 var _ghost_material: StandardMaterial3D
 ## The click that captured the mouse shouldn't also place a part.
@@ -413,7 +416,7 @@ func _sit(delta: float) -> void:
 	if _riding != _seated:
 		_start_riding(_seated)
 	_carry_with_vehicle(delta) # Turns the camera with the vehicle.
-	var seat := _seated.seat_cell_transform(_seat_cell)
+	var seat := _seated.seat_part_transform(_seat_id)
 	global_position = seat.origin
 	velocity = Vector3.ZERO
 	model.rotation.y = _yaw_of(seat) + PI # The bean faces -Z, the seat +Z.
@@ -423,23 +426,23 @@ func _sit(delta: float) -> void:
 func _update_seated_state() -> void:
 	var my_id := name.to_int()
 	var now_seated: Vehicle = null
-	var cell := Vector3i.ZERO
+	var seat_id := 0
 	for vehicle: Vehicle in get_tree().get_nodes_in_group("vehicles"):
 		var seat: Variant = vehicle.seat_of(my_id)
 		if seat != null:
 			now_seated = vehicle
-			cell = seat
+			seat_id = seat
 			break
-	if now_seated == _seated and cell == _seat_cell:
+	if now_seated == _seated and seat_id == _seat_id:
 		return
 	if _seated and now_seated == null: # Got up: stand up in front of the seat, still riding.
-		var seat := _seated.seat_cell_transform(_seat_cell)
+		var seat := _seated.seat_part_transform(_seat_id)
 		collision_shape.disabled = false
 		global_position = seat.origin + seat.basis.z.normalized() * 0.55 + Vector3.UP * 0.45
 		velocity = Vector3.ZERO
 		reset_physics_interpolation()
 	_seated = now_seated
-	_seat_cell = cell
+	_seat_id = seat_id
 	if _seated: # Just sat down.
 		collision_shape.disabled = true
 		_lasso_charge = 0.0
@@ -450,18 +453,18 @@ func _update_seated_state() -> void:
 		reset_physics_interpolation()
 
 
-## The free seat we could sit in: [vehicle, cell, distance], or empty.
+## The free seat we could sit in: [vehicle, part id, distance], or empty.
 func _seat_in_reach() -> Array:
 	if _driving or _seated or _knocked_down or _carried_loot():
 		return []
 	var best := []
 	for vehicle: Vehicle in get_tree().get_nodes_in_group("vehicles"):
-		var cell: Variant = vehicle.free_seat_near(global_position)
-		if cell == null:
+		var seat: Variant = vehicle.free_seat_near(global_position)
+		if seat == null:
 			continue
-		var distance := vehicle.seat_cell_transform(cell).origin.distance_to(global_position)
+		var distance := vehicle.seat_part_transform(seat).origin.distance_to(global_position)
 		if best.is_empty() or distance < best[2]:
-			best = [vehicle, cell, distance]
+			best = [vehicle, seat, distance]
 	return best
 
 
@@ -573,20 +576,20 @@ func _handle_vehicle_keys() -> void:
 			level.request_regroup()
 
 
-## The winch we stand at, if we could crank it: [vehicle, cell], or empty.
+## The winch we stand at, if we could crank it: [vehicle, part id], or empty.
 ## Only with empty hands, and not if we're clearly closer to the driver seat.
 func _winch_in_reach(seat_vehicle: Vehicle) -> Array:
 	if _driving or _seated or _knocked_down or held_part >= 0 or _carried_loot():
 		return []
 	var chest := global_position + Vector3.UP
 	for vehicle: Vehicle in get_tree().get_nodes_in_group("vehicles"):
-		var cell: Variant = vehicle.winch_near(chest)
-		if cell == null:
+		var winch: Variant = vehicle.winch_near(chest)
+		if winch == null:
 			continue
 		if seat_vehicle and seat_vehicle.seat_transform().origin.distance_to(global_position) + 0.5 \
-				< vehicle.winch_drum_position(cell).distance_to(chest):
+				< vehicle.winch_drum_position(winch).distance_to(chest):
 			continue # Clearly closer to the seat: E takes the seat.
-		return [vehicle, cell]
+		return [vehicle, winch]
 	return []
 
 
@@ -615,7 +618,7 @@ func _update_crank_prompt(coupler: Vehicle) -> void:
 	_crank_prompt.visible = not _crank_target.is_empty() or coupler != null or not _seat_target.is_empty()
 	if not _seat_target.is_empty():
 		_crank_prompt.text = "SEAT\n[E] Sit"
-		_crank_prompt.global_position = _seat_target[0].seat_cell_transform(_seat_target[1]).origin + Vector3.UP * 1.3
+		_crank_prompt.global_position = _seat_target[0].seat_part_transform(_seat_target[1]).origin + Vector3.UP * 1.3
 	elif not _crank_target.is_empty():
 		_crank_prompt.text = "WINCH\n[Hold E] reel in   [Hold Q] let out"
 		_crank_prompt.global_position = _crank_target[0].winch_drum_position(_crank_target[1]) + Vector3.UP * 0.8
@@ -755,22 +758,24 @@ func _handle_building() -> void:
 	if held_part >= 0 and Input.is_action_just_pressed("rotate_part") and not Settings.menu_open:
 		_held_rotation = (_held_rotation + 1) % 4
 
-	if clicked and held_part >= 0 and _aim_vehicle and _aim_vehicle.can_place(_aim_place_cell):
-		_aim_vehicle.request_place(_aim_place_cell, held_part, _held_rotation)
+	if clicked and held_part >= 0 and _aim_vehicle and _aim_fits:
+		_aim_vehicle.request_place(held_part, _aim_placement)
 		held_part = -1
 	elif right_clicked:
 		if held_part >= 0:
 			held_part = -1 # Put it away.
-		elif _aim_vehicle and _aim_vehicle.part_type_at(_aim_take_cell) >= 0:
-			# Take it off the vehicle into our hands.
-			_held_rotation = _aim_vehicle.parts[_aim_take_cell].rot
-			held_part = _aim_vehicle.part_type_at(_aim_take_cell)
-			_aim_vehicle.request_take(_aim_take_cell)
+		elif _aim_vehicle and _aim_vehicle.part_type_at(_aim_take_id) >= 0:
+			# Take it off the vehicle into our hands (turned the way it was).
+			var facing: Vector3 = _aim_vehicle.parts[_aim_take_id].placement.basis.z
+			_held_rotation = posmod(roundi(atan2(facing.x, facing.z) / (PI * 0.5)), 4)
+			held_part = _aim_vehicle.part_type_at(_aim_take_id)
+			_aim_vehicle.request_take(_aim_take_id)
 
 
-## Which vehicle cell are we looking at? Aims from the camera through the middle
-## of the screen. The cell in front of the surface we hit is where a new part
-## would go; the cell behind it is the part we'd take.
+## Which part of a vehicle are we looking at? Aims from the camera through the
+## middle of the screen. A new part goes flat against the surface we hit,
+## lined up with the part it sits on (1 m steps); the part we hit is the one
+## we'd take.
 func _update_build_aim() -> void:
 	_aim_vehicle = null
 	if _driving:
@@ -788,8 +793,15 @@ func _update_build_aim() -> void:
 	var local_point: Vector3 = to_local * hit.position
 	var local_normal: Vector3 = (to_local.basis * hit.normal).normalized()
 	_aim_vehicle = vehicle
-	_aim_place_cell = Parts.local_to_cell(local_point + local_normal * Parts.CELL_SIZE * 0.5)
-	_aim_take_cell = Parts.local_to_cell(local_point - local_normal * Parts.CELL_SIZE * 0.5)
+	var against := vehicle.part_of_shape(hit.collider, hit.shape)
+	# Wheels have no shape of their own: aiming at the side they hang from
+	# takes the wheel there.
+	_aim_take_id = against if against >= 0 else vehicle.part_at_point(local_point + local_normal * 0.3)
+	_aim_fits = false
+	if held_part >= 0:
+		_aim_placement = vehicle.placement_against(held_part, local_point, local_normal, against,
+				Parts.rotation_basis(_held_rotation))
+		_aim_fits = vehicle.can_place_part(held_part, _aim_placement)
 
 
 ## Real windows need the mouse captured before clicks count. (Headless test
@@ -831,11 +843,9 @@ func _update_ghost() -> void:
 	_ghost.visible = _aim_vehicle != null
 	if not _aim_vehicle:
 		return
-	var placement := Transform3D(Parts.rotation_basis(_held_rotation),
-			Parts.cell_to_local(_aim_place_cell))
-	_ghost.global_transform = _aim_vehicle.get_global_transform_interpolated() * placement
-	_ghost_material.albedo_color = GHOST_OK_COLOR if _aim_vehicle.can_place(_aim_place_cell) \
-			else GHOST_BAD_COLOR
+	_ghost.global_transform = _aim_vehicle.get_global_transform_interpolated() \
+			* _aim_placement * Transform3D(Basis(), -Parts.cell_to_local(Vector3i.ZERO))
+	_ghost_material.albedo_color = GHOST_OK_COLOR if _aim_fits else GHOST_BAD_COLOR
 
 
 ## Vehicles don't push players physically (so players can't push them back).
@@ -1198,20 +1208,20 @@ func _use_tool(active: int, clicked: bool, right_clicked: bool) -> void:
 		Tools.Tool.WRENCH:
 			var working := Input.is_action_pressed("place_part") and _mouse_ready() \
 					and not _ignore_next_click and _aim_vehicle != null \
-					and _aim_vehicle.is_part_damaged(_aim_take_cell)
-			if not working or _aim_take_cell != _wrench_cell:
+					and _aim_vehicle.is_part_damaged(_aim_take_id)
+			if not working or _aim_take_id != _wrench_part:
 				_wrench_progress = 0.0
-				_wrench_cell = _aim_take_cell
+				_wrench_part = _aim_take_id
 			if not working:
 				return
 			var before := _wrench_progress
 			_wrench_progress += delta
 			if int(before * 4.0) != int(_wrench_progress * 4.0):
-				var at := _aim_vehicle.get_global_transform_interpolated() * Parts.cell_to_local(_aim_take_cell)
+				var at: Vector3 = _aim_vehicle.part_position(_aim_take_id)
 				Effects.sparks(at, (camera.global_position - at).normalized(), 0.4)
 				Sfx.play("tick", at, -2.0, 0.8)
 			if _wrench_progress >= Tools.WRENCH_TIME:
-				_aim_vehicle.request_repair_part(_aim_take_cell)
+				_aim_vehicle.request_repair_part(_aim_take_id)
 				_wrench_progress = 0.0
 		Tools.Tool.GRABBER:
 			if clicked and _grab_cooldown <= 0.0:

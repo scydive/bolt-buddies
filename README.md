@@ -21,10 +21,10 @@ Your Godot .NET build opens this project fine; GDScript works in both builds.
 
 **Week 2b: co-op building (done)**
 - Four part bins next to the vehicle: **Block**, **Wheel**, **Ramp** and **Booster**. Press **E** at a bin to carry a part.
-- Aim at the vehicle and a ghost preview snaps to the 1 m grid: green fits, red doesn't. **Left-click** places
-  the part and **Q** rotates it.
+- Aim at the vehicle and a ghost preview sits flat against the surface you aim at, lined up in 1 m steps with the
+  part it sits on: green fits, red doesn't. **Left-click** places the part and **Q** rotates it.
 - **Right-click** takes a part back off the vehicle, or puts away the part you're holding.
-- Parts must touch the bed or another part. The driver's spot and the dashboard stay free.
+- Parts must touch the bed or another part, and must not overlap one. The driver's spot and the dashboard stay free.
 - Wheels add grip and drive, and steer when they're on the front half. Boosters fire while the driver holds **Shift**.
 - You can build while the vehicle is moving.
 - Hard crashes knock off the parts on the side that hit, and they fly off as debris. (Since week 3: chunks, see below.)
@@ -321,8 +321,8 @@ scenes/part_bin.tscn     A bin you grab parts from (set its part_type in the Ins
 scripts/main.gd          Menu wiring, the host spawns/removes players
 scripts/player.gd        Walking, driving, riding, camera, network sync   <- read this one first
 scripts/vehicle.gd       Vehicle simulation (host), snapshot playback (clients), building and crashes
-scripts/parts.gd         The parts catalog: grid, chunks, masses and colours, how each part is built,
-                         and the rounded block mesh
+scripts/parts.gd         The parts catalog: shapes for fitting, chunks, masses and colours, how each part
+                         is built, and the rounded block mesh
 scripts/part_bin.gd      Part bins (and buying locked parts)
 scripts/part_crate.gd    Spare-part crates and toolboxes out on the route
 scripts/bean_body.gd     The bean character: shapes, procedural animation, visual ragdoll
@@ -373,8 +373,11 @@ the same name, and the game picks it up.
    first move exactly as far as the vehicle moved, then walk relative to it. They also send their position relative
    to the vehicle, so riders stay glued to it on every screen.
 
-5. **Building.** Parts live on a grid in the vehicle's own space. A player asks the host to place or take a part, and
-   the host checks the cell is free and touching the vehicle, then tells everyone. Each part's collision shapes are
+5. **Building.** Each part has an id and a placement (position and rotation) in the vehicle's own space; it can go
+   anywhere, turned any way. A player asks the host to place or take a part, and the host checks it fits (its boxes
+   don't overlap other parts, and it touches the bed or a part), then tells everyone. Blocks that sit on the 1 m grid
+   melt into one smooth shape; others draw their own. Saved designs store each part as
+   [type, x, y, z, rotation quaternion]; old grid saves still load. Each part's collision shapes are
    added to the vehicle body, so the vehicle stays one physics body. Players who join late get the full list. Crash
    debris is only for show: every machine makes its own, so it costs no network traffic.
 
