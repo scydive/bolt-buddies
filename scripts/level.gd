@@ -134,6 +134,7 @@ func _physics_process(_delta: float) -> void:
 		var results := _results(vehicle)
 		Progress.deposit(results.banked)
 		results.bank = Progress.bank
+		results.coins = ShopCatalog.coins_for_run(results.banked) # Each, for the wardrobe.
 		Progress.record_mission(mission_id, results)
 		_rpc_finished.rpc(results)
 
@@ -438,6 +439,7 @@ func _rpc_finished(results: Dictionary) -> void:
 	done = true
 	best_time = results.best
 	last_results = results
+	Wardrobe.earn(int(results.get("coins", 0)))
 	for side: float in [-6.5, 6.5]:
 		Effects.confetti(finish.global_transform * Vector3(side, 0.5, 6.0))
 	Sfx.play_ui("fanfare", -2.0)

@@ -1,5 +1,5 @@
 class_name MissionBoard
-extends Node3D
+extends HubStand
 ## The mission board in the garage: a big notice board the crew walks up to.
 ## Press E next to it to open the mission list (MissionScreen) and pick where
 ## to go next. Its face shows every mission at a glance: done, new or locked.
@@ -9,15 +9,11 @@ extends Node3D
 ##
 ## main.gd makes it (no scene file).
 
-signal opened
-
-const REACH := 3.2
 const BOARD_SIZE := Vector3(4.2, 2.6, 0.15)
 const WOOD := Color(0.55, 0.38, 0.22)
 const CORK := Color(0.86, 0.72, 0.5)
 
 var _lines: Label3D
-var _prompt: Label3D
 
 
 func _ready() -> void:
@@ -36,14 +32,7 @@ func _ready() -> void:
 	roof.position = Vector3(0, 3.65, 0.1)
 	add_child(roof)
 	# Solid, so nobody walks through it.
-	var body := StaticBody3D.new()
-	var shape := CollisionShape3D.new()
-	var box := BoxShape3D.new()
-	box.size = Vector3(BOARD_SIZE.x + 0.4, 3.6, 0.4)
-	shape.shape = box
-	shape.position = Vector3(0, 1.8, 0)
-	body.add_child(shape)
-	add_child(body)
+	_add_collision(Vector3(BOARD_SIZE.x + 0.4, 3.6, 0.4), Vector3(0, 1.8, 0))
 
 	var title := _label(84, Color(0.3, 0.15, 0.05), "MISSIONS")
 	title.position = Vector3(0, 3.05, 0.12)
@@ -54,12 +43,7 @@ func _ready() -> void:
 	_lines.outline_size = 0
 	_lines.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	add_child(_lines)
-	_prompt = _label(40, Color.WHITE, "[E] Mission board")
-	_prompt.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	_prompt.position = Vector3(0, 0.9, 1.0)
-	_prompt.no_depth_test = true
-	_prompt.visible = false
-	add_child(_prompt)
+	_make_prompt("[E] Mission board", Vector3(0, 0.9, 1.0))
 	Progress.changed.connect(refresh)
 	refresh()
 
@@ -81,52 +65,3 @@ func refresh() -> void:
 		text.append("%s%s%s" % [mark, short_name, current])
 	_lines.text = "\n".join(text)
 
-
-func _process(_delta: float) -> void:
-	_prompt.visible = can_open()
-
-
-## Is our own player standing at the board, free to use it?
-func can_open() -> bool:
-	if Settings.input_blocked():
-		return false
-	var me := _me()
-	if me == null or me.is_busy():
-		return false
-	var flat := me.global_position - global_position
-	flat.y = 0.0
-	return flat.length() < REACH
-
-
-func _unhandled_input(event: InputEvent) -> void:
-	if event.is_action_pressed("interact") and can_open():
-		get_viewport().set_input_as_handled()
-		opened.emit()
-
-
-func _me() -> Player:
-	var players := get_tree().current_scene.get_node_or_null("Players")
-	if players == null or not multiplayer.has_multiplayer_peer():
-		return null
-	return players.get_node_or_null(str(multiplayer.get_unique_id())) as Player
-
-
-static func _box(size: Vector3, color: Color) -> MeshInstance3D:
-	var mesh := MeshInstance3D.new()
-	var box := BoxMesh.new()
-	box.size = size
-	mesh.mesh = box
-	var material := StandardMaterial3D.new()
-	material.albedo_color = color
-	mesh.material_override = material
-	return mesh
-
-
-static func _label(size: int, color: Color, text := "") -> Label3D:
-	var label := Label3D.new()
-	label.text = text
-	label.font_size = size
-	label.modulate = color
-	label.outline_size = 10
-	label.pixel_size = 0.005
-	return label

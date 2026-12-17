@@ -44,7 +44,15 @@ var color := Color.WHITE:
 		if _material:
 			_material.albedo_color = value
 
+## Cycle through every colour (the Rainbow colour from the wardrobe).
+var rainbow := false
+
 var _material: StandardMaterial3D
+## The hat on our head (a ShopCatalog.HATS id), and the spinning propeller if
+## it's the beanie.
+var _hat_id := ""
+var _hat: Node3D
+var _propeller: Node3D
 ## Everything that bobs and squashes: the torso and the limbs.
 var _body_root: Node3D
 var _torso: MeshInstance3D
@@ -69,6 +77,132 @@ func _ready() -> void:
 	_material = StandardMaterial3D.new()
 	_material.albedo_color = color
 	_build_body()
+
+
+func _process(delta: float) -> void:
+	if rainbow:
+		color = Color.from_hsv(fmod(Time.get_ticks_msec() / 6000.0, 1.0), 0.7, 0.95)
+	if _propeller:
+		_propeller.rotate_y(delta * 14.0)
+
+
+## Put on a hat (a ShopCatalog.HATS id; "" takes it off).
+func set_hat(id: String) -> void:
+	if id == _hat_id and (_hat != null or id == ""):
+		return
+	_hat_id = id
+	if _hat:
+		_hat.queue_free()
+		_hat = null
+		_propeller = null
+	if id == "" or _torso == null:
+		return
+	_hat = build_hat(id)
+	_hat.name = "Hat"
+	_torso.add_child(_hat) # On the torso, so a ragdoll copy keeps it on too.
+	for mesh: MeshInstance3D in _hat.find_children("*", "MeshInstance3D", true, false):
+		mesh.layers = OWN_BODY_LAYER # Not in the way in first person.
+	_propeller = _hat.get_node_or_null("Propeller")
+
+
+## A hat, made of simple shapes, sitting where the top of the torso is
+## (torso space: its middle is at 0, its top at BODY_HEIGHT / 2).
+static func build_hat(id: String) -> Node3D:
+	var hat := Node3D.new()
+	match id:
+		"cap":
+			var red := Color(0.85, 0.15, 0.15)
+			hat.add_child(_hat_part(_hemisphere(0.37), red, Vector3(0, 0.4, 0)))
+			hat.add_child(_hat_part(_box_mesh(Vector3(0.44, 0.03, 0.28)), red.darkened(0.15),
+					Vector3(0, 0.42, -0.36)))
+		"party":
+			var cone := CylinderMesh.new()
+			cone.top_radius = 0.0
+			cone.bottom_radius = 0.19
+			cone.height = 0.5
+			hat.add_child(_hat_part(cone, Color(0.95, 0.35, 0.7), Vector3(0, 0.82, 0.02),
+					Basis(Vector3.RIGHT, 0.12)))
+			hat.add_child(_hat_part(_sphere_mesh(0.06), Color(1, 0.9, 0.2), Vector3(0, 1.07, 0.05)))
+		"beanie":
+			hat.add_child(_hat_part(_hemisphere(0.37), Color(0.25, 0.45, 0.95), Vector3(0, 0.4, 0)))
+			hat.add_child(_hat_part(_cylinder_mesh(0.015, 0.12), Color(0.3, 0.3, 0.3), Vector3(0, 0.82, 0)))
+			var propeller := Node3D.new()
+			propeller.name = "Propeller"
+			propeller.position = Vector3(0, 0.89, 0)
+			propeller.add_child(_hat_part(_box_mesh(Vector3(0.24, 0.015, 0.07)), Color(0.95, 0.25, 0.2),
+					Vector3(0.12, 0, 0)))
+			propeller.add_child(_hat_part(_box_mesh(Vector3(0.24, 0.015, 0.07)), Color(1, 0.85, 0.2),
+					Vector3(-0.12, 0, 0)))
+			hat.add_child(propeller)
+		"top":
+			var black := Color(0.1, 0.1, 0.12)
+			hat.add_child(_hat_part(_cylinder_mesh(0.34, 0.03), black, Vector3(0, 0.57, 0)))
+			hat.add_child(_hat_part(_cylinder_mesh(0.22, 0.45), black, Vector3(0, 0.8, 0)))
+			hat.add_child(_hat_part(_cylinder_mesh(0.225, 0.07), Color(0.75, 0.12, 0.12), Vector3(0, 0.63, 0)))
+		"viking":
+			var steel := Color(0.62, 0.64, 0.68)
+			hat.add_child(_hat_part(_hemisphere(0.38), steel, Vector3(0, 0.38, 0)))
+			hat.add_child(_hat_part(_cylinder_mesh(0.385, 0.06), Color(0.55, 0.38, 0.2), Vector3(0, 0.4, 0)))
+			for side: float in [-1.0, 1.0]:
+				var horn := CylinderMesh.new()
+				horn.top_radius = 0.0
+				horn.bottom_radius = 0.08
+				horn.height = 0.32
+				hat.add_child(_hat_part(horn, Color(0.97, 0.94, 0.85), Vector3(side * 0.4, 0.62, 0),
+						Basis(Vector3.BACK, side * 0.75)))
+		"crown":
+			var gold := Color(1.0, 0.8, 0.2)
+			hat.add_child(_hat_part(_cylinder_mesh(0.21, 0.14), gold, Vector3(0, 0.62, 0), Basis(), true))
+			for i in 5:
+				var angle := TAU * i / 5.0
+				var spike := CylinderMesh.new()
+				spike.top_radius = 0.0
+				spike.bottom_radius = 0.06
+				spike.height = 0.15
+				hat.add_child(_hat_part(spike, gold, Vector3(sin(angle) * 0.17, 0.76, cos(angle) * 0.17),
+						Basis(), true))
+			hat.add_child(_hat_part(_sphere_mesh(0.045), Color(0.85, 0.1, 0.2), Vector3(0, 0.62, -0.21)))
+	return hat
+
+
+static func _hat_part(mesh: Mesh, c: Color, at: Vector3, basis := Basis(), shiny := false) -> MeshInstance3D:
+	var node := MeshInstance3D.new()
+	node.mesh = mesh
+	var material := StandardMaterial3D.new()
+	material.albedo_color = c
+	material.roughness = 0.3 if shiny else 0.6
+	material.metallic = 0.8 if shiny else 0.0
+	node.material_override = material
+	node.transform = Transform3D(basis, at)
+	return node
+
+
+static func _hemisphere(radius: float) -> SphereMesh:
+	var mesh := _sphere_mesh(radius)
+	mesh.is_hemisphere = true
+	mesh.height = radius
+	return mesh
+
+
+static func _sphere_mesh(radius: float) -> SphereMesh:
+	var mesh := SphereMesh.new()
+	mesh.radius = radius
+	mesh.height = radius * 2.0
+	return mesh
+
+
+static func _cylinder_mesh(radius: float, height: float) -> CylinderMesh:
+	var mesh := CylinderMesh.new()
+	mesh.top_radius = radius
+	mesh.bottom_radius = radius
+	mesh.height = height
+	return mesh
+
+
+static func _box_mesh(size: Vector3) -> BoxMesh:
+	var mesh := BoxMesh.new()
+	mesh.size = size
+	return mesh
 
 
 # --- Animation --------------------------------------------------------------

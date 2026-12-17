@@ -38,6 +38,12 @@ const LEVELS: Array[Dictionary] = [
 			blurb = "A short practice track with one jump. Always open."},
 ]
 ## Where the mission board stands in the garage, and which way it faces.
+## The shop counters, in a row behind where the crew spawns, facing the vehicle.
+const SHOP_POSITIONS := {
+	ShopStand.Kind.PARTS: Vector3(-4.5, 0, 15),
+	ShopStand.Kind.ITEMS: Vector3(0, 0, 15.5),
+	ShopStand.Kind.WARDROBE: Vector3(4.5, 0, 15),
+}
 const BOARD_POSITION := Vector3(10, 0, -3) # Beside the vehicle, clear of the bins, trailer and ramp.
 ## Where levels are put, so their start (local z = 0) is at the garage's edge.
 const LEVEL_OFFSET := Vector3(0, 0, -70)
@@ -59,6 +65,7 @@ var _pause: PauseMenu
 var _build: BuildMode
 var _board: MissionBoard
 var _missions: MissionScreen
+var _shop: ShopScreen
 ## Where the vehicle stands in the garage (as placed in the scene).
 var _garage_spot := Transform3D()
 ## Which mission to host with (from the command line), or -1 for the default.
@@ -78,6 +85,15 @@ func _ready() -> void:
 	_board.position = BOARD_POSITION
 	add_child(_board)
 	_board.look_at(Vector3(0, 0, BOARD_POSITION.z), Vector3.UP, true) # Its face (+Z) towards the middle.
+	var stands: Array[ShopStand] = []
+	for kind: ShopStand.Kind in SHOP_POSITIONS:
+		var stand := ShopStand.new()
+		stand.kind = kind
+		stand.name = "Shop" + ShopStand.TITLES[kind].capitalize()
+		stand.position = SHOP_POSITIONS[kind]
+		add_child(stand)
+		stand.look_at(Vector3(SHOP_POSITIONS[kind].x * 0.5, 0, 0), Vector3.UP, true)
+		stands.append(stand)
 	# First: tell a joining player which level to load, before anything in the
 	# level sends them messages.
 	Network.player_joined.connect(_send_level)
@@ -104,6 +120,13 @@ func _ready() -> void:
 	$UI.add_child(_missions)
 	_missions.mission_picked.connect(request_mission)
 	_board.opened.connect(_missions.open_screen)
+	_shop = ShopScreen.new()
+	$UI.add_child(_shop)
+	for stand in stands:
+		stand.opened.connect(_shop.open_screen.bind(stand.kind))
+	Progress.item_bought.connect(func(id: String) -> void:
+		_show_banner("The crew bought %s!" % ShopCatalog.ITEMS[id].name, 3.0)
+		Sfx.play_ui("chime", -2.0))
 	_pause = PauseMenu.new()
 	$UI.add_child(_pause) # On top of everything.
 	_pause.leave_pressed.connect(_leave_game)
@@ -134,8 +157,8 @@ func _process(delta: float) -> void:
 	if hud_label.visible:
 		var role := "Host" if multiplayer.is_server() else "Client"
 		var invite := "  |  F1 invite friends" if Network.is_steam_game() else ""
-		hud_label.text = "%s  |  Players: %d  |  Bank: $%d%s  |  WASD move/drive  Space jump/brake  Shift boost  |  E grab/drive/sit/buy  LMB place/throw  RMB take  Q rotate  |  R flip  T regroup  V view  1-3 tools%s" \
-				% [role, players.get_child_count(), Progress.bank, invite,
+		hud_label.text = "%s  |  Players: %d  |  Bank: $%d  Coins: %d%s  |  WASD move/drive  Space jump/brake  Shift boost  |  E grab/drive/sit/buy  LMB place/throw  RMB take  Q rotate  |  R flip  T regroup  V view  1-3 tools%s" \
+				% [role, players.get_child_count(), Progress.bank, Wardrobe.coins, invite,
 				"  |  B build mode" if _build_target() else ""]
 
 
@@ -250,7 +273,7 @@ func _input(event: InputEvent) -> void:
 			return
 	# Esc: the pause menu (it closes itself on the next Esc).
 	if event.is_action_pressed("ui_cancel") and not menu.visible and not _pause.visible \
-			and not _build.active and not _missions.visible:
+			and not _build.active and not _missions.visible and not _shop.visible:
 		_pause.open()
 		get_viewport().set_input_as_handled()
 		return

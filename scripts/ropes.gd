@@ -685,7 +685,7 @@ func _try_lasso(peer_id: int, from: Vector3, velocity: Vector3) -> void:
 		return
 	if from.distance_to(player.global_position) > 4.0: # Allowing for lag.
 		return
-	velocity = velocity.limit_length(Tools.LASSO_MAX_SPEED + Tools.LASSO_LIFT + 30.0)
+	velocity = velocity.limit_length(Tools.lasso_max_speed() + Tools.LASSO_LIFT + 30.0)
 	var rope := {a = ["", from], b = [str(player.get_path()), HAND_POINT], holder = peer_id,
 			length = MAX_LENGTH, flying = true}
 	var id := _next_id

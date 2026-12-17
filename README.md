@@ -150,6 +150,20 @@ Your Godot .NET build opens this project fine; GDScript works in both builds.
   with the mission reset and ready for another go.
 - The main menu's level list is gone: the board replaces it.
 
+**Shops (done)**
+- Three counters stand in a row behind where the crew spawns. Walk up to one and press **E**.
+- **Parts**: unlock the parts that cost money (Panel, Big Wheel, Turbo, Winch, Hitch, Corner, Curve, Beam) for the
+  whole crew, paid from the crew's bank. The part bins and build mode still sell them too.
+- **Gear**: crew upgrades, paid from the crew's bank, for everyone and for good:
+  Sneakers (run faster, $120), Spring Boots (jump higher, $150), Power Wrench (fix in half a second, $100),
+  Strong Arm (lassos fly further, $140), Long Grabber (22 m reach, quicker grabs, $180).
+- **Wardrobe**: hats (cap, party hat, propeller beanie, top hat, viking helmet, crown) and body colours (ten
+  colours, gold, and a rainbow that cycles), bought with **your own coins**. Point at one to try it on in the
+  preview; click to buy it, or to wear one you own. Everyone sees what you wear.
+- **Coins**: every player gets 20 coins at each finish, plus 1 for every $10 the crew banked. Coins and your
+  wardrobe are yours: saved on your own computer (`wardrobe.json`, next to `progress.json`), and you keep them in
+  any game you join. The HUD shows the crew's bank and your coins.
+
 **How levels are made**
 - A level has a **Route** (a Path3D: the road's middle line, its height included), a **Terrain** (RouteTerrain)
   that makes hills, the road and canyons around the route when the level loads, and a **Scatter** that plants trees,
@@ -274,7 +288,7 @@ Your Godot .NET build opens this project fine; GDScript works in both builds.
 |---|---|
 | WASD | Move, or drive when in the driver seat (physical keys, so it works on any keyboard layout) |
 | Space | Jump, or handbrake when driving |
-| E | At a winch: hold to reel in. Otherwise: take the driver seat or a seat (stand near it) or get up; grab a part from a bin (or buy a locked one); open the mission board; take a part from a crate or use a toolbox; pick up loot, or put it down in front of you |
+| E | At a winch: hold to reel in. Otherwise: take the driver seat or a seat (stand near it) or get up; grab a part from a bin (or buy a locked one); open the mission board or a shop; take a part from a crate or use a toolbox; pick up loot, or put it down in front of you |
 | R | Flip the vehicle back onto its wheels |
 | T | Regroup: the vehicle and the crew go back to the last checkpoint |
 | V | Switch between first person and over-the-shoulder view |
@@ -352,7 +366,12 @@ scripts/pause_menu.gd    The Esc menu: settings, invite friends, leave, quit
 scripts/build_mode.gd    Garage build mode: orbit camera, part bar, placing with the mouse
 scripts/mission_board.gd The mission board in the garage (the 3D board and its [E] prompt)
 scripts/mission_screen.gd The mission list it opens: one card per level, Go / Reset
-autoload/progress.gd     The crew's bank and unlocked parts, saved to disk (autoload "Progress")
+autoload/progress.gd     The crew's bank, unlocked parts and gear, saved to disk (autoload "Progress")
+autoload/wardrobe.gd     Your own coins, hats and colours, saved to disk (autoload "Wardrobe")
+scripts/hub_stand.gd     Base for things in the garage you walk up to and press E at
+scripts/shop_stand.gd    The shop counters (parts, gear, wardrobe)
+scripts/shop_screen.gd   The shop list a counter opens; the wardrobe's try-on preview
+scripts/shop_catalog.gd  What the gear shop and the wardrobe sell, and the prices
 scenes/main.tscn         Test world, menu, player spawning
 scenes/player.tscn       Player character + MultiplayerSynchronizer
 scenes/vehicle.tscn      The vehicle: body, wheels, driver seat

@@ -23,6 +23,7 @@ Sfx="*res://autoload/sfx.gd"
 SteamLink="*res://autoload/steam_link.gd"
 Network="*res://autoload/network.gd"
 Progress="*res://autoload/progress.gd"
+Wardrobe="*res://autoload/wardrobe.gd"
 
 [display]
 

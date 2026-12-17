@@ -46,6 +46,28 @@ const LASSO_LIFT := 3.0
 
 const ROPE_COLOR := Color(0.78, 0.62, 0.38)
 
+## With the crew's gear from the item shop (see ShopCatalog.ITEMS).
+const POWER_WRENCH_TIME := 0.5
+const LONG_GRAB_REACH := 22.0
+const LONG_GRAB_COOLDOWN := 0.35
+const STRONG_ARM_MAX_SPEED := 21.0
+
+
+static func wrench_time() -> float:
+	return POWER_WRENCH_TIME if Progress.has_item("power_wrench") else WRENCH_TIME
+
+
+static func grab_reach() -> float:
+	return LONG_GRAB_REACH if Progress.has_item("long_grabber") else GRAB_REACH
+
+
+static func grab_cooldown() -> float:
+	return LONG_GRAB_COOLDOWN if Progress.has_item("long_grabber") else GRAB_COOLDOWN
+
+
+static func lasso_max_speed() -> float:
+	return STRONG_ARM_MAX_SPEED if Progress.has_item("strong_arm") else LASSO_MAX_SPEED
+
 
 ## What the tool looks like in your hand (about real size; it faces -Z).
 static func build_look(tool: int) -> Node3D:

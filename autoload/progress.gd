@@ -1,6 +1,7 @@
 extends Node
 ## Autoload singleton "Progress": the crew's bank, the parts they unlocked, and
-## what they built (the vehicle and the trailer).
+## the crew gear they bought (ShopCatalog.ITEMS), and what they built (the
+## vehicle and the trailer).
 ##
 ## The host's save is the crew's progress: when you host, your save file is
 ## loaded and everyone in the game uses it (and sees the same bank). When you
@@ -20,6 +21,8 @@ extends Node
 signal changed
 ## A part was just unlocked (every machine).
 signal unlocked(type: int)
+## The crew just bought this gear (every machine).
+signal item_bought(id: String)
 
 const SAVE_PATH := "user://progress.json"
 
@@ -27,6 +30,8 @@ const SAVE_PATH := "user://progress.json"
 var bank := 0
 ## Part types unlocked with money (free parts aren't listed; see Parts.PRICES).
 var unlocked_parts: Array[int] = []
+## Crew gear bought with money (ShopCatalog.ITEMS ids): everyone has it.
+var items: Array[String] = []
 ## What's built: vehicle node name ("Vehicle", "Trailer") -> its parts, each
 ## [x, y, z, type, rotation]. Dents aren't kept; parts that broke off are gone.
 var designs := {}
@@ -63,6 +68,19 @@ func can_afford(type: int) -> bool:
 	return bank >= Parts.price(type)
 
 
+## Does the crew have this gear (ShopCatalog.ITEMS)?
+func has_item(id: String) -> bool:
+	return id in items
+
+
+## Anyone: ask the host to buy this crew gear with the crew's bank.
+func request_item(id: String) -> void:
+	if multiplayer.is_server():
+		_try_item(id)
+	else:
+		_rpc_request_item.rpc_id(1, id)
+
+
 ## Anyone: ask the host to buy this part with the crew's bank.
 func request_unlock(type: int) -> void:
 	if multiplayer.is_server():
@@ -93,13 +111,14 @@ func use_part(peer_id: int, type: int) -> bool:
 func deposit(amount: int) -> void:
 	if not multiplayer.is_server() or amount <= 0:
 		return
-	_rpc_state.rpc(bank + amount, unlocked_parts)
+	_rpc_state.rpc(bank + amount, unlocked_parts, items)
 	save()
 
 
 func load_save() -> void:
 	bank = 0
 	unlocked_parts = []
+	items = []
 	designs = {}
 	missions = {}
 	var file := FileAccess.open(SAVE_PATH, FileAccess.READ)
@@ -110,6 +129,9 @@ func load_save() -> void:
 			for type: Variant in data.get("unlocked", []):
 				if Parts.NAMES.has(int(type)):
 					unlocked_parts.append(int(type))
+			for id: Variant in data.get("items", []):
+				if ShopCatalog.ITEMS.has(str(id)) and not str(id) in items:
+					items.append(str(id))
 			var saved_designs: Variant = data.get("vehicles", {})
 			if saved_designs is Dictionary:
 				for vehicle_name: Variant in saved_designs:
@@ -128,7 +150,7 @@ func save() -> void:
 	if file == null:
 		push_warning("Could not save progress: %s" % error_string(FileAccess.get_open_error()))
 		return
-	file.store_string(JSON.stringify({bank = bank, unlocked = unlocked_parts, vehicles = designs,
+	file.store_string(JSON.stringify({bank = bank, unlocked = unlocked_parts, items = items, vehicles = designs,
 			missions = missions}, "  "))
 
 
@@ -173,15 +195,26 @@ func _try_unlock(type: int) -> void:
 		return
 	var list := unlocked_parts.duplicate()
 	list.append(type)
-	_rpc_state.rpc(bank - Parts.price(type), list)
+	_rpc_state.rpc(bank - Parts.price(type), list, items)
 	_rpc_unlocked.rpc(type)
+	save()
+
+
+func _try_item(id: String) -> void:
+	var price := ShopCatalog.item_price(id)
+	if price <= 0 or has_item(id) or bank < price:
+		return
+	var list := items.duplicate()
+	list.append(id)
+	_rpc_state.rpc(bank - price, unlocked_parts, list)
+	_rpc_item_bought.rpc(id)
 	save()
 
 
 ## Host: someone joined; show them our progress.
 func _on_player_joined(peer_id: int) -> void:
 	if peer_id != multiplayer.get_unique_id():
-		_rpc_state.rpc_id(peer_id, bank, unlocked_parts)
+		_rpc_state.rpc_id(peer_id, bank, unlocked_parts, items)
 		_rpc_missions.rpc_id(peer_id, missions)
 
 
@@ -191,10 +224,17 @@ func _rpc_request_unlock(type: int) -> void:
 		_try_unlock(type)
 
 
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_request_item(id: String) -> void:
+	if multiplayer.is_server():
+		_try_item(id)
+
+
 @rpc("authority", "call_local", "reliable")
-func _rpc_state(bank_: int, unlocked_: Array) -> void:
+func _rpc_state(bank_: int, unlocked_: Array, items_: Array) -> void:
 	bank = bank_
 	unlocked_parts.assign(unlocked_)
+	items.assign(items_)
 	changed.emit()
 
 
@@ -210,3 +250,8 @@ func _rpc_missions(all: Dictionary) -> void:
 @rpc("authority", "call_local", "reliable")
 func _rpc_unlocked(type: int) -> void:
 	unlocked.emit(type)
+
+
+@rpc("authority", "call_local", "reliable")
+func _rpc_item_bought(id: String) -> void:
+	item_bought.emit(id)

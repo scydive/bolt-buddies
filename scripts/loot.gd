@@ -171,7 +171,7 @@ func _try_yank(peer_id: int) -> void:
 	if player == null or carrier_id != 0:
 		return
 	var to := player.global_position + Vector3.UP * 1.0 - global_position
-	if to.length() > Tools.GRAB_REACH + 2.0:
+	if to.length() > Tools.grab_reach() + 2.0:
 		return
 	# Up in an arc towards their chest: fast enough to arrive, not to knock them over.
 	var flat := Vector3(to.x, 0.0, to.z)

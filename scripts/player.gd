@@ -23,6 +23,9 @@ extends CharacterBody3D
 
 const WALK_SPEED := 6.0
 const JUMP_VELOCITY := 6.5
+## With the crew's Sneakers / Spring Boots (see ShopCatalog.ITEMS).
+const SNEAKER_SPEED := 7.5
+const SPRING_JUMP_VELOCITY := 8.0
 const GROUND_ACCEL := 45.0
 const AIR_ACCEL := 12.0
 const TURN_SPEED := 12.0
@@ -111,6 +114,12 @@ var display_name := "":
 		display_name = value
 		if is_node_ready():
 			name_label.text = value
+## What we wear, "hat|color" (see Wardrobe.outfit). Set by the owner, synced.
+var outfit := "|":
+	set(value):
+		outfit = value
+		if is_node_ready():
+			_apply_outfit()
 ## The part type we're carrying (a Parts.Type), or -1 for empty hands.
 var held_part := -1:
 	set(value):
@@ -212,7 +221,7 @@ func _enter_tree() -> void:
 
 func _ready() -> void:
 	add_to_group("players")
-	_apply_player_color()
+	_apply_outfit()
 	_tool_holder = Node3D.new()
 	_tool_holder.name = "Tool"
 	_tool_holder.position = TOOL_IN_HAND
@@ -239,6 +248,8 @@ func _setup_local_player() -> void:
 	# Godot not to also do it for the walkable layer.
 	platform_floor_layers = 0xFFFFFFFF ^ WALKABLE_MASK
 	display_name = Network.player_name
+	outfit = Wardrobe.outfit()
+	Wardrobe.changed.connect(func() -> void: outfit = Wardrobe.outfit())
 	_build_aim_dot()
 	_view_blend = 1.0 if first_person else 0.0
 	_respawn()
@@ -257,10 +268,21 @@ func _setup_remote_player() -> void:
 	synchronizer.synchronized.connect(_on_first_state_received, CONNECT_ONE_SHOT)
 
 
-func _apply_player_color() -> void:
-	# A stable colour per player, picked from the peer id.
-	var hue := fmod(absf(name.to_int()) * 0.618034, 1.0)
-	model.color = Color.from_hsv(hue, 0.65, 0.95)
+func _apply_outfit() -> void:
+	var hat_id := outfit.get_slice("|", 0)
+	var color_id := outfit.get_slice("|", 1)
+	model.set_hat(hat_id if ShopCatalog.HATS.has(hat_id) else "")
+	model.rainbow = color_id == "rainbow"
+	if ShopCatalog.COLORS.has(color_id) and color_id != "" and color_id != "rainbow":
+		model.color = ShopCatalog.COLORS[color_id].color
+	elif color_id != "rainbow":
+		model.color = default_color(name.to_int())
+
+
+## A stable colour per player, picked from the peer id (before they buy one).
+static func default_color(peer_id: int) -> Color:
+	var hue := fmod(absf(peer_id) * 0.618034, 1.0)
+	return Color.from_hsv(hue, 0.65, 0.95)
 
 
 ## Fell off the map: come back next to the vehicle, so you're with the crew.
@@ -360,14 +382,14 @@ func _walk(delta: float) -> void:
 
 	if Input.is_action_just_pressed("jump") and is_on_floor() and not _knocked_down \
 			and not Settings.input_blocked():
-		velocity.y = JUMP_VELOCITY
+		velocity.y = SPRING_JUMP_VELOCITY if Progress.has_item("spring_boots") else JUMP_VELOCITY
 
 	# Movement is relative to where the camera looks.
 	var input := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
 	if _knocked_down or Settings.input_blocked():
 		input = Vector2.ZERO
 	var direction := Basis(Vector3.UP, _camera_yaw) * Vector3(input.x, 0.0, input.y)
-	var target := direction * WALK_SPEED
+	var target := direction * (SNEAKER_SPEED if Progress.has_item("sneakers") else WALK_SPEED)
 	var accel := GROUND_ACCEL if is_on_floor() else AIR_ACCEL
 	if _knocked_down and not is_on_floor():
 		accel = 0.0 # Flying through the air after a hit: no air control.
@@ -1246,7 +1268,7 @@ func _use_tool(active: int, clicked: bool, right_clicked: bool) -> void:
 				var at: Vector3 = _aim_vehicle.part_position(_aim_take_id)
 				Effects.sparks(at, (camera.global_position - at).normalized(), 0.4)
 				Sfx.play("tick", at, -2.0, 0.8)
-			if _wrench_progress >= Tools.WRENCH_TIME:
+			if _wrench_progress >= Tools.wrench_time():
 				_aim_vehicle.request_repair_part(_aim_take_id)
 				_wrench_progress = 0.0
 		Tools.Tool.GRABBER:
@@ -1254,7 +1276,7 @@ func _use_tool(active: int, clicked: bool, right_clicked: bool) -> void:
 				var loot := _loot_at_aim()
 				if loot:
 					loot.request_yank()
-					_grab_cooldown = Tools.GRAB_COOLDOWN
+					_grab_cooldown = Tools.grab_cooldown()
 					Effects.puff(loot.global_position, Color(1, 0.9, 0.6), 0.4)
 					Sfx.play("boing", loot.global_position, -4.0, 1.4)
 
@@ -1264,7 +1286,7 @@ func _throw_lasso(ropes: Ropes) -> void:
 	var power := clampf((_lasso_charge - Tools.LASSO_TAP_TIME) / Tools.LASSO_CHARGE_TIME, 0.0, 1.0)
 	_lasso_charge = -1.0
 	var aim := -camera.global_basis.z
-	var speed := lerpf(Tools.LASSO_MIN_SPEED, Tools.LASSO_MAX_SPEED, power)
+	var speed := lerpf(Tools.LASSO_MIN_SPEED, Tools.lasso_max_speed(), power)
 	var world_velocity := velocity + (_ride_velocity if _riding else Vector3.ZERO)
 	var from := global_position + Vector3.UP * 2.0 + aim * 0.5
 	ropes.request_lasso(from, aim * speed + Vector3.UP * Tools.LASSO_LIFT + world_velocity)
@@ -1323,7 +1345,7 @@ func _rope_end_at_aim() -> Array:
 
 ## The loot we aim at (or nearly: within a hand's width of the aim line).
 func _loot_at_aim() -> Loot:
-	var hit := _aim_at(Tools.GRAB_REACH)
+	var hit := _aim_at(Tools.grab_reach())
 	if not hit.is_empty() and hit.collider is Loot:
 		return hit.collider
 	var from := camera.global_position
@@ -1331,7 +1353,7 @@ func _loot_at_aim() -> Loot:
 	var best: Loot = null
 	var best_off := 0.8
 	for loot: Loot in get_tree().get_nodes_in_group("loot"):
-		if loot.carrier_id != 0 or loot.global_position.distance_to(global_position) > Tools.GRAB_REACH:
+		if loot.carrier_id != 0 or loot.global_position.distance_to(global_position) > Tools.grab_reach():
 			continue
 		var along := (loot.global_position - from).dot(direction)
 		if along <= 0.0:
@@ -1378,7 +1400,7 @@ func _update_tool_label() -> void:
 	elif tool == Tools.Tool.ROPE and ropes and ropes.holding(name.to_int()):
 		text += Tools.HOLDING_ROPE_HINT
 	elif tool == Tools.Tool.WRENCH and _wrench_progress > 0.0:
-		text += "Fixing... %d%%" % int(_wrench_progress / Tools.WRENCH_TIME * 100.0)
+		text += "Fixing... %d%%" % int(_wrench_progress / Tools.wrench_time() * 100.0)
 	else:
 		text += Tools.HINTS[tool]
 	_tool_label.text = text + "   [%d] put away" % tool

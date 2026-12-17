@@ -148,8 +148,11 @@ func show_results(level_name: String, results: Dictionary, is_host: bool, next_l
 	_total_target = total
 	_shown_total = 0.0
 	_total.text = "Total: $0"
-	_bank.text = "Into the bank! The crew now has $%d to unlock parts with." % results.get("bank", 0) \
+	_bank.text = "Into the bank! The crew now has $%d to spend at the shops." % results.get("bank", 0) \
 			if total > 0 else "The crew's bank: $%d" % results.get("bank", 0)
+	if int(results.get("coins", 0)) > 0:
+		_bank.text += "\nEveryone gets %d coins for the wardrobe (you have %d)." \
+				% [results.coins, Wardrobe.coins]
 
 	_stats.text = "Falls: %d     Checkpoints: %d/%d" % [results.get("falls", 0),
 			results.get("checkpoints", 0), results.get("checkpoint_count", 0)]
