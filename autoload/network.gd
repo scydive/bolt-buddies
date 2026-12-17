@@ -39,6 +39,8 @@ var pending_lobby := 0
 const CLOCK_SAMPLES_AT_JOIN := 8
 const CLOCK_RESYNC_SECONDS := 5.0
 const CLOCK_MAX_CORRECTION_PER_SECOND := 0.05
+## Further off than this (an early sample caught a loading stall), jump instead.
+const CLOCK_SNAP_ERROR := 0.25
 
 var _clock_offset := 0.0
 var _clock_target_offset := 0.0
@@ -224,8 +226,10 @@ func _clock_pong(client_time: float, host_time: float) -> void:
 		return
 	_clock_best_rtt = minf(_clock_best_rtt, rtt)
 	var estimated_offset := host_time + rtt * 0.5 - now
-	if not _clock_has_sample:
+	if not _clock_has_sample or absf(estimated_offset - _clock_offset) > CLOCK_SNAP_ERROR:
 		# First sample: jump straight there (nothing is moving yet for us).
+		# Way off: the earlier samples were skewed by a loading stall, and
+		# easing back would leave everything seconds late for a long time.
 		_clock_offset = estimated_offset
 		_clock_has_sample = true
 	_clock_target_offset = estimated_offset

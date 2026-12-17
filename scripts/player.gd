@@ -947,6 +947,13 @@ func _ray_down(length: float, mask: int) -> Dictionary:
 	return get_world_3d().direct_space_state.intersect_ray(query)
 
 
+## Are our hands (or seat) busy: driving, sitting, knocked down, holding a
+## part or carrying loot?
+func is_busy() -> bool:
+	return _driving != null or _seated != null or _knocked_down or held_part >= 0 \
+			or _carried_loot() != null
+
+
 ## Could we go into garage build mode now? On foot, hands empty. Returns the
 ## vehicle (or trailer) nearest us that we could build on, or null.
 func build_mode_target() -> Vehicle:

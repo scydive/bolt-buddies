@@ -75,6 +75,13 @@ var run_falls := 0
 var falls := 0
 ## The results of the last finish (see _results()), or empty.
 var last_results := {}
+## Which mission this is (Main.LEVELS id), for the saved records (Progress.missions).
+var mission_id := ""
+## Where the crew's garage is (main.gd sets it). The vehicle starts there, and
+## the results screen's "Back to garage" puts it there: until the next run
+## starts, falling or regrouping goes back there too, not to the start line.
+var garage_spot := Transform3D(Basis(), Vector3(0, 1, -4))
+var at_garage := true
 
 var _was_past_line := false
 var _was_falling := false
@@ -127,6 +134,7 @@ func _physics_process(_delta: float) -> void:
 		var results := _results(vehicle)
 		Progress.deposit(results.banked)
 		results.bank = Progress.bank
+		Progress.record_mission(mission_id, results)
 		_rpc_finished.rpc(results)
 
 
@@ -205,7 +213,7 @@ func in_finish(world_position: Vector3) -> bool:
 ## Where the vehicle goes back to: the last gate passed, or the start.
 func respawn_transform() -> Transform3D:
 	if checkpoint == 0:
-		return start_spot.global_transform
+		return garage_spot if at_garage else start_spot.global_transform
 	var gate := gates[checkpoint - 1].global_transform
 	# Just past the gate, facing on along the route (the vehicle's front is +Z).
 	return Transform3D(gate.basis.rotated(gate.basis.y, PI).orthonormalized(),
@@ -220,8 +228,9 @@ func request_regroup() -> void:
 		_rpc_request_regroup.rpc_id(1)
 
 
-## Host: start the level over (the results screen's "Drive again").
-func restart() -> void:
+## Host: start the level over: at the start line (the results screen's "Drive
+## again"), or back in the garage (`to_garage`).
+func restart(to_garage := false) -> void:
 	if not multiplayer.is_server():
 		return
 	var manager := _loot_manager()
@@ -230,7 +239,7 @@ func restart() -> void:
 	var ropes := Ropes.find(get_tree())
 	if ropes:
 		ropes.clear_all()
-	_rpc_restarted.rpc()
+	_rpc_restarted.rpc(to_garage)
 	_was_past_line = false
 	_was_falling = false
 	_regroup(false)
@@ -270,9 +279,13 @@ func _results(vehicle: Vehicle) -> Dictionary:
 		for loot in manager.on_board(vehicle):
 			kinds.append(loot.kind)
 			total += loot.value()
+	var best := best_time
+	var saved: float = Progress.missions.get(mission_id, {}).get("best_time", -1.0)
+	if saved > 0.0:
+		best = saved if best < 0.0 else minf(best, saved)
 	return {
 		time = time,
-		best = time if best_time < 0.0 else minf(best_time, time),
+		best = time if best < 0.0 else minf(best, time),
 		falls = run_falls,
 		checkpoints = checkpoint,
 		checkpoint_count = gates.size(),
@@ -378,7 +391,7 @@ func _color_gates() -> void:
 ## Host: tell someone who just joined how things stand.
 func _on_player_joined(peer_id: int) -> void:
 	_rpc_sync.rpc_id(peer_id, running, run_started_at, checkpoint, done, best_time, run_falls,
-			falls, last_results)
+			falls, last_results, at_garage)
 
 
 # --- Messages ------------------------------------------------------------------
@@ -386,6 +399,7 @@ func _on_player_joined(peer_id: int) -> void:
 @rpc("authority", "call_local", "reliable")
 func _rpc_run_started(at: float) -> void:
 	running = true
+	at_garage = false # Out on the route now: falling goes back to the start line.
 	run_started_at = at
 	run_falls = 0
 
@@ -431,7 +445,8 @@ func _rpc_finished(results: Dictionary) -> void:
 
 
 @rpc("authority", "call_local", "reliable")
-func _rpc_restarted() -> void:
+func _rpc_restarted(to_garage: bool) -> void:
+	at_garage = to_garage
 	running = false
 	done = false
 	checkpoint = 0
@@ -459,7 +474,8 @@ func _rpc_request_regroup() -> void:
 
 @rpc("authority", "call_remote", "reliable")
 func _rpc_sync(running_: bool, started_at: float, checkpoint_: int, done_: bool, best: float,
-		run_falls_: int, falls_: int, results: Dictionary) -> void:
+		run_falls_: int, falls_: int, results: Dictionary, at_garage_: bool) -> void:
+	at_garage = at_garage_
 	running = running_
 	run_started_at = started_at
 	checkpoint = checkpoint_

@@ -13,8 +13,6 @@ signal steam_host_pressed
 @onready var join_button: Button = %JoinButton
 @onready var status_label: Label = %StatusLabel
 
-var _level_select: OptionButton
-var _level_label: Label
 var _steam_button: Button
 var _steam_label: Label
 
@@ -25,16 +23,6 @@ func _ready() -> void:
 		Network.player_name = SteamLink.persona_name().left(name_edit.max_length)
 	name_edit.text = Network.player_name
 	port_edit.text = str(Network.DEFAULT_PORT)
-	# Which level to host (joining players play whatever the host picked).
-	var label := Label.new()
-	label.text = "Level (when hosting)"
-	_level_label = label
-	_level_select = OptionButton.new()
-	var buttons := host_button.get_parent()
-	buttons.add_sibling(label)
-	buttons.get_parent().move_child(label, buttons.get_index())
-	buttons.add_sibling(_level_select)
-	buttons.get_parent().move_child(_level_select, buttons.get_index())
 	_add_steam_section()
 	host_button.pressed.connect(_on_host)
 	join_button.pressed.connect(_on_join)
@@ -42,20 +30,6 @@ func _ready() -> void:
 
 func set_status(text: String) -> void:
 	status_label.text = text
-
-
-func set_levels(names: Array[String]) -> void:
-	_level_select.clear()
-	for level_name in names:
-		_level_select.add_item(level_name)
-
-
-func select_level(index: int) -> void:
-	_level_select.select(index)
-
-
-func level_index() -> int:
-	return maxi(_level_select.selected, 0)
 
 
 func set_busy(busy: bool) -> void:
@@ -91,9 +65,6 @@ func _add_steam_section() -> void:
 	var vbox := name_edit.get_parent()
 	vbox.add_child(box)
 	vbox.move_child(box, address_edit.get_index() - 1)
-	# The level choice is for both kinds of hosting: above them both.
-	vbox.move_child(_level_label, box.get_index())
-	vbox.move_child(_level_select, box.get_index())
 
 
 func _read_common() -> int:

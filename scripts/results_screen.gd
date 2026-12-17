@@ -2,13 +2,14 @@ class_name ResultsScreen
 extends Control
 ## The panel shown when the crew finishes a level: time, the loot brought home
 ## (per kind, then the total), falls and checkpoints. The host gets "Drive
-## again" and (when there is one) "Next level" buttons; everyone can close it
-## and open it again with Tab.
+## again", "Back to garage" and (when there is one) "Next level" buttons;
+## everyone can close it and open it again with Tab.
 ##
 ## Built in code so it's easy to read in one place. main.gd owns it.
 
 signal drive_again_pressed
 signal next_level_pressed
+signal garage_pressed
 
 const GOLD := Color(1, 0.85, 0.2)
 const SOFT := Color(1, 0.95, 0.8)
@@ -21,6 +22,7 @@ var _stats: Label
 var _bank: Label
 var _drive_again: Button
 var _next_level: Button
+var _garage: Button
 var _waiting: Label
 var _shown_total := 0.0
 var _total_target := 0
@@ -81,6 +83,12 @@ func _ready() -> void:
 	_drive_again.focus_mode = Control.FOCUS_NONE # Keep Tab for showing/hiding.
 	_drive_again.pressed.connect(func() -> void: drive_again_pressed.emit())
 	buttons.add_child(_drive_again)
+	_garage = Button.new()
+	_garage.text = "  Back to garage  "
+	_garage.add_theme_font_size_override("font_size", 22)
+	_garage.focus_mode = Control.FOCUS_NONE
+	_garage.pressed.connect(func() -> void: garage_pressed.emit())
+	buttons.add_child(_garage)
 	_next_level = Button.new()
 	_next_level.text = "  Next level  "
 	_next_level.add_theme_font_size_override("font_size", 22)
@@ -146,6 +154,7 @@ func show_results(level_name: String, results: Dictionary, is_host: bool, next_l
 	_stats.text = "Falls: %d     Checkpoints: %d/%d" % [results.get("falls", 0),
 			results.get("checkpoints", 0), results.get("checkpoint_count", 0)]
 	_drive_again.visible = is_host
+	_garage.visible = is_host
 	_next_level.visible = is_host and next_level != ""
 	_next_level.text = "  Next: %s  " % next_level
 	_waiting.visible = not is_host

@@ -2,8 +2,10 @@ class_name Main
 extends Node3D
 ## The main scene: the garage, the menu, loading the level, and player spawning.
 ##
-## The garage (part bins, the vehicle, where everyone spawns) is always here.
-## The level is a separate scene (see LEVELS) that the host picks in the menu.
+## The garage (part bins, the vehicle, where everyone spawns) is always here:
+## it's the crew's hub. The level is a separate scene (see LEVELS), picked at
+## the mission board in the garage (MissionBoard); hosting starts with the
+## first mission the crew hasn't done yet.
 ## It's added as "Level", with its far end pointing away from the garage
 ## (-Z): every level's start connects to the garage's edge at z = LEVEL_OFFSET.
 ## Joining players load whatever the host is playing.
@@ -26,11 +28,17 @@ extends Node3D
 
 const PLAYER_SCENE := preload("res://scenes/player.tscn")
 ## The levels, in menu order. The first one is the default.
+## Each unlocks when the one before it is done (see mission_unlocked).
 const LEVELS: Array[Dictionary] = [
-	{id = "meadow", name = "Level 1: Meadow Run", scene = "res://scenes/level_1.tscn"},
-	{id = "canyon", name = "Level 2: Dusty Canyon", scene = "res://scenes/level_2.tscn"},
-	{id = "test", name = "Test Route", scene = "res://scenes/test_route.tscn"},
+	{id = "meadow", name = "Level 1: Meadow Run", scene = "res://scenes/level_1.tscn",
+			blurb = "Rolling green hills, a lake and a few jumps. Learn the ropes and bring the loot home."},
+	{id = "canyon", name = "Level 2: Dusty Canyon", scene = "res://scenes/level_2.tscn",
+			blurb = "Soft sand, rocky ledges and tall mesas. Big wheels help; so does a winch."},
+	{id = "test", name = "Test Route", scene = "res://scenes/test_route.tscn",
+			blurb = "A short practice track with one jump. Always open."},
 ]
+## Where the mission board stands in the garage, and which way it faces.
+const BOARD_POSITION := Vector3(10, 0, -3) # Beside the vehicle, clear of the bins, trailer and ramp.
 ## Where levels are put, so their start (local z = 0) is at the garage's edge.
 const LEVEL_OFFSET := Vector3(0, 0, -70)
 
@@ -49,6 +57,12 @@ var _test_link: UdpLink
 var _results: ResultsScreen
 var _pause: PauseMenu
 var _build: BuildMode
+var _board: MissionBoard
+var _missions: MissionScreen
+## Where the vehicle stands in the garage (as placed in the scene).
+var _garage_spot := Transform3D()
+## Which mission to host with (from the command line), or -1 for the default.
+var _start_mission := -1
 
 
 func _ready() -> void:
@@ -58,10 +72,12 @@ func _ready() -> void:
 	SteamLink.lobby_ready.connect(_on_lobby_ready)
 	SteamLink.lobby_failed.connect(_on_lobby_failed)
 	SteamLink.invite_accepted.connect(_on_invite_accepted)
-	var names: Array[String] = []
-	for info in LEVELS:
-		names.append(info.name)
-	menu.set_levels(names)
+	_garage_spot = ($Vehicle as Node3D).global_transform
+	_board = MissionBoard.new()
+	_board.name = "MissionBoard"
+	_board.position = BOARD_POSITION
+	add_child(_board)
+	_board.look_at(Vector3(0, 0, BOARD_POSITION.z), Vector3.UP, true) # Its face (+Z) towards the middle.
 	# First: tell a joining player which level to load, before anything in the
 	# level sends them messages.
 	Network.player_joined.connect(_send_level)
@@ -84,6 +100,10 @@ func _ready() -> void:
 			_level().restart())
 	_build = BuildMode.new()
 	$UI.add_child(_build)
+	_missions = MissionScreen.new()
+	$UI.add_child(_missions)
+	_missions.mission_picked.connect(request_mission)
+	_board.opened.connect(_missions.open_screen)
 	_pause = PauseMenu.new()
 	$UI.add_child(_pause) # On top of everything.
 	_pause.leave_pressed.connect(_leave_game)
@@ -92,6 +112,7 @@ func _ready() -> void:
 			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE) # Still clicking buttons there.
 	Settings.menu_open = false
 	_results.next_level_pressed.connect(func() -> void: _go_to_level(_next_level_index()))
+	_results.garage_pressed.connect(_back_to_garage)
 	_handle_command_line()
 	# Started by Steam to join a friend, or accepted an invite mid-game.
 	var lobby := SteamLink.take_launch_lobby()
@@ -132,7 +153,7 @@ func _start_hosting() -> void:
 		var vehicle := get_node_or_null(vehicle_name) as Vehicle
 		if vehicle and Progress.designs.has(vehicle_name):
 			vehicle.apply_design(Progress.designs[vehicle_name])
-	_load_level(menu.level_index())
+	_load_level(_start_mission if _start_mission >= 0 else _default_mission())
 	_enter_game()
 	_spawn_player(multiplayer.get_unique_id())
 
@@ -229,7 +250,7 @@ func _input(event: InputEvent) -> void:
 			return
 	# Esc: the pause menu (it closes itself on the next Esc).
 	if event.is_action_pressed("ui_cancel") and not menu.visible and not _pause.visible \
-			and not _build.active:
+			and not _build.active and not _missions.visible:
 		_pause.open()
 		get_viewport().set_input_as_handled()
 		return
@@ -272,12 +293,15 @@ func _load_level(index: int) -> void:
 		ropes.clear_all() # They were tied to things in the old level.
 	var level := (load(LEVELS[index].scene) as PackedScene).instantiate() as Level
 	level.name = "Level" # Same path on every machine, for messages.
+	level.mission_id = LEVELS[index].id
+	level.garage_spot = _garage_spot
 	level.position = LEVEL_OFFSET
 	add_child(level)
 	level_index = index
 	level.announced.connect(_show_banner)
 	level.finished.connect(_on_level_finished)
 	level.restarted.connect(_results.hide)
+	_board.refresh()
 	print("[%s] loaded %s" % ["host" if multiplayer.is_server() else "client", LEVELS[index].name])
 
 
@@ -289,9 +313,72 @@ func _next_level_index() -> int:
 	return next
 
 
+## Can the crew play mission `index` yet? The first one and the test route
+## always; any other once the one before it is done.
+static func mission_unlocked(index: int) -> bool:
+	if index < 0 or index >= LEVELS.size():
+		return false
+	if index == 0 or LEVELS[index].id == "test":
+		return true
+	return Progress.is_mission_done(LEVELS[index - 1].id)
+
+
+## The first mission the crew hasn't done yet (or the last one, if all are).
+func _default_mission() -> int:
+	var last := 0
+	for i in LEVELS.size():
+		if LEVELS[i].id == "test" or not mission_unlocked(i):
+			continue
+		last = i
+		if not Progress.is_mission_done(LEVELS[i].id):
+			return i
+	return last
+
+
+## Anyone (the mission board): go on mission `index`. The crew stays in the
+## garage and drives out to it. Picking the one we're on starts it over.
+func request_mission(index: int) -> void:
+	if multiplayer.is_server():
+		_pick_mission(index, multiplayer.get_unique_id())
+	else:
+		_rpc_request_mission.rpc_id(1, index)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_request_mission(index: int) -> void:
+	_pick_mission(index, multiplayer.get_remote_sender_id())
+
+
+func _pick_mission(index: int, peer_id: int) -> void:
+	if not multiplayer.is_server() or not mission_unlocked(index):
+		return
+	if index == level_index:
+		_level().restart(true)
+	else:
+		_go_to_level(index, true)
+	var who := players.get_node_or_null(str(peer_id)) as Player
+	_rpc_mission_picked.rpc(index, who.display_name if who else "")
+
+
+@rpc("authority", "call_local", "reliable")
+func _rpc_mission_picked(index: int, who: String) -> void:
+	_show_banner("%s%s\nDrive out of the garage to start!" % [
+			"%s picked: " % who if who != "" else "", LEVELS[index].name], 5.0)
+	Sfx.play_ui("chime", -4.0)
+
+
+## Host (results screen): everyone back to the garage, the level reset.
+func _back_to_garage() -> void:
+	if multiplayer.is_server() and _level():
+		_level().restart(true)
+		_results.hide()
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+
 ## Host: everyone moves on to another level. The crew keeps its vehicle, parts
-## and bank, and starts at the new level's start line.
-func _go_to_level(index: int) -> void:
+## and bank, and starts at the new level's start line (or, `to_garage`, in the
+## garage).
+func _go_to_level(index: int, to_garage := false) -> void:
 	if not multiplayer.is_server() or index < 0 or index == level_index:
 		return
 	Network.peers_with_level.clear() # Until each of them has loaded it.
@@ -300,7 +387,7 @@ func _go_to_level(index: int) -> void:
 	_results.hide()
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	# Once it's set up: fresh loot, and the vehicle and crew to the start.
-	_level().restart.call_deferred()
+	_level().restart.call_deferred(to_garage)
 
 
 ## Host: a player joined; tell them which level we're playing.
@@ -365,7 +452,7 @@ func _handle_command_line() -> void:
 	if level_arg != -1 and level_arg + 1 < args.size():
 		for i in LEVELS.size():
 			if LEVELS[i].id == args[level_arg + 1]:
-				menu.select_level(i)
+				_start_mission = i
 	var link_id := args.find("--link-id")
 	if link_id != -1 and link_id + 1 < args.size():
 		_start_test_link(args, args[link_id + 1].to_int())

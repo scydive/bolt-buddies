@@ -116,7 +116,7 @@ Your Godot .NET build opens this project fine; GDScript works in both builds.
 - **Drive again** fills every crate and toolbox up again. Late joiners see what's left.
 
 **Level 1: Meadow Run (done)**
-- Levels are separate scenes, loaded at the garage's edge. Pick one in the menu's **Level** list when hosting (or
+- Levels are separate scenes, loaded at the garage's edge. Pick one at the **mission board** in the garage (or
   start with `-- --host --level meadow`, or `--level test` for the old test route). Joining players load whatever the
   host is playing, late joiners too.
 - Meadow Run is about 1.4 km of dirt road through rolling hills, trees and flowers: a field of logs, checkpoint 1,
@@ -137,6 +137,18 @@ Your Godot .NET build opens this project fine; GDScript works in both builds.
   best), then pull it down. The statue is heavy: two of you pull, or tie the rope to a winch.
 - When the crew finishes a level, the host gets a **Next level** button on the results screen (next to Drive
   again). Everyone moves on together, keeping the vehicle, its parts and the bank.
+
+**The hub: garage and mission board (done)**
+- The garage is the hub. The game starts there, with the next mission's route already waiting past the garage's
+  edge. Walk up to the **mission board** (the cork board on posts beside the garage) and press **E**.
+- The board lists every mission: what it is, whether it's locked, how often you've finished it, your best time and
+  your best haul. Anyone can pick one; it loads for everyone, and the vehicle stays in the garage so you can build
+  first and then drive out to the start line. Picking the mission you're on resets it.
+- Missions unlock in order: finish Meadow Run to open Dusty Canyon. Records are kept on the host's save
+  (`progress.json`) and shown to everyone. The test route is always open.
+- The results screen has **Back to garage** (host): the vehicle, the crew and the loot go back to the garage,
+  with the mission reset and ready for another go.
+- The main menu's level list is gone: the board replaces it.
 
 **How levels are made**
 - A level has a **Route** (a Path3D: the road's middle line, its height included), a **Terrain** (RouteTerrain)
@@ -262,7 +274,7 @@ Your Godot .NET build opens this project fine; GDScript works in both builds.
 |---|---|
 | WASD | Move, or drive when in the driver seat (physical keys, so it works on any keyboard layout) |
 | Space | Jump, or handbrake when driving |
-| E | At a winch: hold to reel in. Otherwise: take the driver seat or a seat (stand near it) or get up; grab a part from a bin (or buy a locked one); take a part from a crate or use a toolbox; pick up loot, or put it down in front of you |
+| E | At a winch: hold to reel in. Otherwise: take the driver seat or a seat (stand near it) or get up; grab a part from a bin (or buy a locked one); open the mission board; take a part from a crate or use a toolbox; pick up loot, or put it down in front of you |
 | R | Flip the vehicle back onto its wheels |
 | T | Regroup: the vehicle and the crew go back to the last checkpoint |
 | V | Switch between first person and over-the-shoulder view |
@@ -338,6 +350,8 @@ autoload/sfx.gd          Plays the sound effects (autoload "Sfx")
 sounds/                  The sound effects (.wav), made by tools/gen_sounds.py
 scripts/pause_menu.gd    The Esc menu: settings, invite friends, leave, quit
 scripts/build_mode.gd    Garage build mode: orbit camera, part bar, placing with the mouse
+scripts/mission_board.gd The mission board in the garage (the 3D board and its [E] prompt)
+scripts/mission_screen.gd The mission list it opens: one card per level, Go / Reset
 autoload/progress.gd     The crew's bank and unlocked parts, saved to disk (autoload "Progress")
 scenes/main.tscn         Test world, menu, player spawning
 scenes/player.tscn       Player character + MultiplayerSynchronizer

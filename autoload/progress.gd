@@ -30,6 +30,10 @@ var unlocked_parts: Array[int] = []
 ## What's built: vehicle node name ("Vehicle", "Trailer") -> its parts, each
 ## [x, y, z, type, rotation]. Dents aren't kept; parts that broke off are gone.
 var designs := {}
+## The crew's mission records: mission id (Main.LEVELS) -> {done: bool,
+## best_time: float (s), best_loot: int ($), runs: int}. A mission is done once
+## the crew reached its finish. Missions unlock in order (see Main.mission_unlocked).
+var missions := {}
 ## Host: parts players found in crates (or took off the vehicle) that aren't
 ## unlocked, so they may place them anyway: peer id -> Array of part types.
 var _field_parts := {}
@@ -97,6 +101,7 @@ func load_save() -> void:
 	bank = 0
 	unlocked_parts = []
 	designs = {}
+	missions = {}
 	var file := FileAccess.open(SAVE_PATH, FileAccess.READ)
 	if file:
 		var data: Variant = JSON.parse_string(file.get_as_text())
@@ -110,6 +115,11 @@ func load_save() -> void:
 				for vehicle_name: Variant in saved_designs:
 					if saved_designs[vehicle_name] is Array:
 						designs[str(vehicle_name)] = saved_designs[vehicle_name]
+			var saved_missions: Variant = data.get("missions", {})
+			if saved_missions is Dictionary:
+				for id: Variant in saved_missions:
+					if saved_missions[id] is Dictionary:
+						missions[str(id)] = _clean_record(saved_missions[id])
 	changed.emit()
 
 
@@ -118,7 +128,36 @@ func save() -> void:
 	if file == null:
 		push_warning("Could not save progress: %s" % error_string(FileAccess.get_open_error()))
 		return
-	file.store_string(JSON.stringify({bank = bank, unlocked = unlocked_parts, vehicles = designs}, "  "))
+	file.store_string(JSON.stringify({bank = bank, unlocked = unlocked_parts, vehicles = designs,
+			missions = missions}, "  "))
+
+
+## Host: the crew finished mission `id` with these results (see Level._results):
+## keep the best time and haul, and save.
+func record_mission(id: String, results: Dictionary) -> void:
+	if not multiplayer.is_server() or id.is_empty():
+		return
+	var record: Dictionary = _clean_record(missions.get(id, {}))
+	var time := float(results.get("time", -1.0))
+	var loot := int(results.get("banked", 0))
+	record.done = true
+	record.runs += 1
+	if time > 0.0 and (record.best_time < 0.0 or time < record.best_time):
+		record.best_time = time
+	record.best_loot = maxi(record.best_loot, loot)
+	var all := missions.duplicate(true)
+	all[id] = record
+	_rpc_missions.rpc(all)
+	save()
+
+
+static func _clean_record(raw: Dictionary) -> Dictionary:
+	return {done = bool(raw.get("done", false)), best_time = float(raw.get("best_time", -1.0)),
+			best_loot = int(raw.get("best_loot", 0)), runs = int(raw.get("runs", 0))}
+
+
+func is_mission_done(id: String) -> bool:
+	return missions.get(id, {}).get("done", false)
 
 
 ## Host: remember what this vehicle looks like now (saved shortly).
@@ -143,6 +182,7 @@ func _try_unlock(type: int) -> void:
 func _on_player_joined(peer_id: int) -> void:
 	if peer_id != multiplayer.get_unique_id():
 		_rpc_state.rpc_id(peer_id, bank, unlocked_parts)
+		_rpc_missions.rpc_id(peer_id, missions)
 
 
 @rpc("any_peer", "call_remote", "reliable")
@@ -155,6 +195,15 @@ func _rpc_request_unlock(type: int) -> void:
 func _rpc_state(bank_: int, unlocked_: Array) -> void:
 	bank = bank_
 	unlocked_parts.assign(unlocked_)
+	changed.emit()
+
+
+@rpc("authority", "call_local", "reliable")
+func _rpc_missions(all: Dictionary) -> void:
+	missions = {}
+	for id: Variant in all:
+		if all[id] is Dictionary:
+			missions[str(id)] = _clean_record(all[id])
 	changed.emit()
 
 
