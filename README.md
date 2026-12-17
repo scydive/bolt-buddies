@@ -98,7 +98,9 @@ Your Godot .NET build opens this project fine; GDScript works in both builds.
 - **Big Wheel:** radius 0.7 instead of 0.45, more suspension travel and grip. Four of them make a monster truck that
   rides over the logs.
 - **Turbo Booster:** pushes harder than the Booster (9000 N vs 6000 N) and keeps pushing up to 30 m/s instead of 24.
-- **Saving:** the host's save is the crew's progress. Hosting loads yours and everyone uses it; joining shows the
+- **Saving:** the host's save is the crew's progress: the bank, unlocked parts, and what's built on the vehicle and
+  the trailer (saved a moment after any part goes on or comes off, and built again when you next host). Dents are
+  fixed on loading, but parts that broke off stay gone. Hosting loads yours and everyone uses it; joining shows the
   host's, and yours comes back when you leave. It's in `user://progress.json` (on Windows:
   `%APPDATA%\Godot\app_userdata\Bolt Buddies\progress.json`). Delete it, or run with `-- --reset-progress`, to
   start over.

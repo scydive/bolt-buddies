@@ -1,5 +1,6 @@
 extends Node
-## Autoload singleton "Progress": the crew's bank and the parts they unlocked.
+## Autoload singleton "Progress": the crew's bank, the parts they unlocked, and
+## what they built (the vehicle and the trailer).
 ##
 ## The host's save is the crew's progress: when you host, your save file is
 ## loaded and everyone in the game uses it (and sees the same bank). When you
@@ -11,7 +12,9 @@ extends Node
 ## with "-- --reset-progress") to start over.
 ##
 ## Only the host changes anything: deposits at the finish (see Level), and
-## unlocks when a player buys a part at a part bin (see PartBin).
+## unlocks when a player buys a part at a part bin (see PartBin). The host's
+## vehicle and trailer are saved a moment after any part goes on or comes off
+## (see Vehicle.design()), and built again when they host next time.
 
 ## Something changed (bank or unlocks). The HUD and part bins listen to this.
 signal changed
@@ -24,14 +27,23 @@ const SAVE_PATH := "user://progress.json"
 var bank := 0
 ## Part types unlocked with money (free parts aren't listed; see Parts.PRICES).
 var unlocked_parts: Array[int] = []
+## What's built: vehicle node name ("Vehicle", "Trailer") -> its parts, each
+## [x, y, z, type, rotation]. Dents aren't kept; parts that broke off are gone.
+var designs := {}
 ## Host: parts players found in crates (or took off the vehicle) that aren't
 ## unlocked, so they may place them anyway: peer id -> Array of part types.
 var _field_parts := {}
+var _save_timer: Timer
 
 
 func _ready() -> void:
 	if "--reset-progress" in OS.get_cmdline_user_args():
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE_PATH))
+	_save_timer = Timer.new()
+	_save_timer.one_shot = true
+	_save_timer.wait_time = 1.5 # Building is quick clicks: save once it settles.
+	_save_timer.timeout.connect(save)
+	add_child(_save_timer)
 	load_save()
 	Network.player_joined.connect(_on_player_joined)
 	# Back to our own save after playing in someone else's game.
@@ -84,6 +96,7 @@ func deposit(amount: int) -> void:
 func load_save() -> void:
 	bank = 0
 	unlocked_parts = []
+	designs = {}
 	var file := FileAccess.open(SAVE_PATH, FileAccess.READ)
 	if file:
 		var data: Variant = JSON.parse_string(file.get_as_text())
@@ -92,6 +105,11 @@ func load_save() -> void:
 			for type: Variant in data.get("unlocked", []):
 				if Parts.NAMES.has(int(type)):
 					unlocked_parts.append(int(type))
+			var saved_designs: Variant = data.get("vehicles", {})
+			if saved_designs is Dictionary:
+				for vehicle_name: Variant in saved_designs:
+					if saved_designs[vehicle_name] is Array:
+						designs[str(vehicle_name)] = saved_designs[vehicle_name]
 	changed.emit()
 
 
@@ -100,7 +118,15 @@ func save() -> void:
 	if file == null:
 		push_warning("Could not save progress: %s" % error_string(FileAccess.get_open_error()))
 		return
-	file.store_string(JSON.stringify({bank = bank, unlocked = unlocked_parts}, "  "))
+	file.store_string(JSON.stringify({bank = bank, unlocked = unlocked_parts, vehicles = designs}, "  "))
+
+
+## Host: remember what this vehicle looks like now (saved shortly).
+func store_design(vehicle_name: String, design: Array) -> void:
+	if not multiplayer.is_server():
+		return
+	designs[vehicle_name] = design
+	_save_timer.start()
 
 
 func _try_unlock(type: int) -> void:

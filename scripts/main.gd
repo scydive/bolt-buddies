@@ -120,6 +120,11 @@ func _host(port: int) -> void:
 
 
 func _start_hosting() -> void:
+	# The crew's vehicle and trailer, as they were last time.
+	for vehicle_name: String in ["Vehicle", "Trailer"]:
+		var vehicle := get_node_or_null(vehicle_name) as Vehicle
+		if vehicle and Progress.designs.has(vehicle_name):
+			vehicle.apply_design(Progress.designs[vehicle_name])
 	_load_level(menu.level_index())
 	_enter_game()
 	_spawn_player(multiplayer.get_unique_id())

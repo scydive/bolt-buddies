@@ -1210,6 +1210,45 @@ func _on_parts_changed() -> void:
 			if not block_chunks.is_empty() else null
 	_rebuild_walkable()
 	part_boxes = _compute_part_boxes()
+	if multiplayer.is_server() and _saves_design():
+		Progress.store_design(name, design())
+
+
+## Is this one of the crew's own (the garage's vehicle or trailer), whose
+## parts are saved?
+func _saves_design() -> bool:
+	var scene := get_tree().current_scene
+	return scene != null and get_parent() == scene and name in ["Vehicle", "Trailer"]
+
+
+## The parts, for saving: each [x, y, z, type, rotation].
+func design() -> Array:
+	var list := []
+	for cell: Vector3i in parts:
+		list.append([cell.x, cell.y, cell.z, parts[cell].type, parts[cell].rot])
+	return list
+
+
+## Host: build the vehicle from a saved design (replacing what's on it).
+## Anything that doesn't make sense (a part type that no longer exists, a
+## spot off the grid) is skipped.
+func apply_design(saved: Array) -> void:
+	if not multiplayer.is_server():
+		return
+	var list := []
+	var taken := {}
+	for entry: Variant in saved:
+		if not entry is Array or entry.size() < 5:
+			continue
+		var cell := Vector3i(int(entry[0]), int(entry[1]), int(entry[2]))
+		var type := int(entry[3])
+		if not Parts.NAMES.has(type) or cell in taken or cell != cell.clamp(build_min, build_max) \
+				or (cell in RESERVED_CELLS and not is_trailer) or _is_bed_cell(cell):
+			continue
+		taken[cell] = true
+		list.append([cell, type, posmod(int(entry[4]), 4), Parts.FULL_CHUNKS[type]])
+	_rpc_all_parts(list) # Here...
+	_rpc_all_parts.rpc(list) # ...and anyone already connected.
 
 
 ## Client: where the vehicle was INTERP_DELAY seconds ago, blended from snapshots.
