@@ -24,10 +24,13 @@ extends Node3D
 @export var cell_size := 2.0
 ## How much ground there is around the route (m).
 @export var margin := 110.0
-## Where the garage's floor is (our local x, z; it's at height 0). The ground
-## goes around it, flat close by and just under it inside, so the garage sits
-## in the meadow.
-@export var garage_area := Rect2(-120, 0, 240, 190)
+## Where the garage yard's floor is (our local x, z; it's at height 0). The
+## ground goes around it, flat close by and just under it inside, so the yard
+## sits in the meadow. main.gd sets it from HubYard.AREA when it loads a level.
+@export var garage_area := Rect2(-28, 54, 56, 38)
+## How much land there is around the garage, mountains included (m).
+const GARAGE_ROOM := 160.0
+
 ## The road: its width, and how wide the blend into the grass is (m).
 @export var road_width := 16.0
 @export var shoulder := 10.0
@@ -163,8 +166,8 @@ func _read_route(route: Path3D) -> void:
 	low -= Vector2.ONE * margin
 	high += Vector2.ONE * margin
 	# Around the garage too, with room for mountains behind it.
-	low = Vector2(minf(low.x, garage_area.position.x - 90.0), minf(low.y, garage_area.position.y - 90.0))
-	high = Vector2(maxf(high.x, garage_area.end.x + 90.0), maxf(high.y, garage_area.end.y + 90.0))
+	low = Vector2(minf(low.x, garage_area.position.x - GARAGE_ROOM), minf(low.y, garage_area.position.y - GARAGE_ROOM))
+	high = Vector2(maxf(high.x, garage_area.end.x + GARAGE_ROOM), maxf(high.y, garage_area.end.y + GARAGE_ROOM))
 	grid_origin = low
 	grid_width = int(ceil((high.x - low.x) / cell_size)) + 1
 	grid_depth = int(ceil((high.y - low.y) / cell_size)) + 1

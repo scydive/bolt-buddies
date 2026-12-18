@@ -58,12 +58,6 @@ size = Vector3(4, 0.4, 8)
 [sub_resource type="BoxMesh" id="BoxMesh_ramp"]
 size = Vector3(4, 0.4, 8)
 
-[sub_resource type="BoxShape3D" id="BoxShape3D_crate"]
-size = Vector3(2, 2, 2)
-
-[sub_resource type="BoxMesh" id="BoxMesh_crate"]
-size = Vector3(2, 2, 2)
-
 [sub_resource type="StandardMaterial3D" id="StandardMaterial3D_props"]
 albedo_color = Color(0.62, 0.5, 0.38, 1)
 
@@ -82,13 +76,13 @@ shadow_enabled = true
 shadow_blur = 1.5
 directional_shadow_max_distance = 80.0
 
-[node name="Ground" type="StaticBody3D" parent="."]
+[node name="Outskirts" type="StaticBody3D" parent="."]
 position = Vector3(0, -10, 25)
 
-[node name="CollisionShape3D" type="CollisionShape3D" parent="Ground"]
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Outskirts"]
 shape = SubResource("BoxShape3D_ground")
 
-[node name="Mesh" type="MeshInstance3D" parent="Ground"]
+[node name="Mesh" type="MeshInstance3D" parent="Outskirts"]
 mesh = SubResource("BoxMesh_ground")
 surface_material_override/0 = SubResource("ShaderMaterial_ground")
 
@@ -103,7 +97,7 @@ rotation_degrees = Vector3(0, 180, 0)
 [node name="Props" type="Node3D" parent="."]
 
 [node name="Ramp" type="StaticBody3D" parent="Props"]
-position = Vector3(12, 1, 12)
+position = Vector3(17, 1, 14.5)
 rotation_degrees = Vector3(15, 0, 0)
 
 [node name="CollisionShape3D" type="CollisionShape3D" parent="Props/Ramp"]
@@ -111,26 +105,6 @@ shape = SubResource("BoxShape3D_ramp")
 
 [node name="Mesh" type="MeshInstance3D" parent="Props/Ramp"]
 mesh = SubResource("BoxMesh_ramp")
-surface_material_override/0 = SubResource("StandardMaterial3D_props")
-
-[node name="Crate1" type="StaticBody3D" parent="Props"]
-position = Vector3(-12, 1, 12)
-
-[node name="CollisionShape3D" type="CollisionShape3D" parent="Props/Crate1"]
-shape = SubResource("BoxShape3D_crate")
-
-[node name="Mesh" type="MeshInstance3D" parent="Props/Crate1"]
-mesh = SubResource("BoxMesh_crate")
-surface_material_override/0 = SubResource("StandardMaterial3D_props")
-
-[node name="Crate2" type="StaticBody3D" parent="Props"]
-position = Vector3(-14, 2, 14)
-
-[node name="CollisionShape3D" type="CollisionShape3D" parent="Props/Crate2"]
-shape = SubResource("BoxShape3D_crate")
-
-[node name="Mesh" type="MeshInstance3D" parent="Props/Crate2"]
-mesh = SubResource("BoxMesh_crate")
 surface_material_override/0 = SubResource("StandardMaterial3D_props")
 
 [node name="PartBins" type="Node3D" parent="."]
@@ -178,16 +152,16 @@ part_type = 9
 [node name="SpawnPoints" type="Node3D" parent="."]
 
 [node name="Spawn1" type="Marker3D" parent="SpawnPoints" groups=["spawn_points"]]
-position = Vector3(-3, 1, 10)
+position = Vector3(-4.5, 1, 4.5)
 
 [node name="Spawn2" type="Marker3D" parent="SpawnPoints" groups=["spawn_points"]]
-position = Vector3(-1, 1, 10)
+position = Vector3(-2.5, 1, 4.5)
 
 [node name="Spawn3" type="Marker3D" parent="SpawnPoints" groups=["spawn_points"]]
-position = Vector3(1, 1, 10)
+position = Vector3(-0.5, 1, 4.5)
 
 [node name="Spawn4" type="Marker3D" parent="SpawnPoints" groups=["spawn_points"]]
-position = Vector3(3, 1, 10)
+position = Vector3(1.5, 1, 4.5)
 
 [node name="Ropes" type="Node3D" parent="."]
 script = ExtResource("9_ropes")

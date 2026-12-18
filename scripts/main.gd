@@ -37,14 +37,8 @@ const LEVELS: Array[Dictionary] = [
 	{id = "test", name = "Test Route", scene = "res://scenes/test_route.tscn",
 			blurb = "A short practice track with one jump. Always open."},
 ]
-## Where the mission board stands in the garage, and which way it faces.
-## The shop counters, in a row behind where the crew spawns, facing the vehicle.
-const SHOP_POSITIONS := {
-	ShopStand.Kind.PARTS: Vector3(-4.5, 0, 15),
-	ShopStand.Kind.ITEMS: Vector3(0, 0, 15.5),
-	ShopStand.Kind.WARDROBE: Vector3(4.5, 0, 15),
-}
-const BOARD_POSITION := Vector3(10, 0, -3) # Beside the vehicle, clear of the bins, trailer and ramp.
+## The shop counters, in the yard's market (HubYard.MARKET_SPOTS, in this order).
+const SHOP_ORDER := [ShopStand.Kind.PARTS, ShopStand.Kind.ITEMS, ShopStand.Kind.WARDROBE]
 ## Where levels are put, so their start (local z = 0) is at the garage's edge.
 const LEVEL_OFFSET := Vector3(0, 0, -70)
 
@@ -80,19 +74,24 @@ func _ready() -> void:
 	SteamLink.lobby_failed.connect(_on_lobby_failed)
 	SteamLink.invite_accepted.connect(_on_invite_accepted)
 	_garage_spot = ($Vehicle as Node3D).global_transform
+	var yard := HubYard.new()
+	yard.name = "Yard"
+	add_child(yard)
+	$MenuCamera.look_at_from_position(HubYard.MENU_VIEW_FROM, HubYard.MENU_VIEW_AT)
 	_board = MissionBoard.new()
 	_board.name = "MissionBoard"
-	_board.position = BOARD_POSITION
+	_board.position = HubYard.BOARD_SPOT
 	add_child(_board)
-	_board.look_at(Vector3(0, 0, BOARD_POSITION.z), Vector3.UP, true) # Its face (+Z) towards the middle.
+	_board.look_at(HubYard.BOARD_FACES, Vector3.UP, true) # Its face (+Z) that way.
 	var stands: Array[ShopStand] = []
-	for kind: ShopStand.Kind in SHOP_POSITIONS:
+	for i in SHOP_ORDER.size():
 		var stand := ShopStand.new()
-		stand.kind = kind
-		stand.name = "Shop" + ShopStand.TITLES[kind].capitalize()
-		stand.position = SHOP_POSITIONS[kind]
+		stand.kind = SHOP_ORDER[i]
+		stand.name = "Shop" + ShopStand.TITLES[stand.kind].capitalize()
+		var spot: Vector3 = HubYard.MARKET_SPOTS[i]
+		stand.position = spot
 		add_child(stand)
-		stand.look_at(Vector3(SHOP_POSITIONS[kind].x * 0.5, 0, 0), Vector3.UP, true)
+		stand.look_at(Vector3(0, 0, spot.z), Vector3.UP, true) # Facing the shed.
 		stands.append(stand)
 	# First: tell a joining player which level to load, before anything in the
 	# level sends them messages.
@@ -319,6 +318,13 @@ func _load_level(index: int) -> void:
 	level.mission_id = LEVELS[index].id
 	level.garage_spot = _garage_spot
 	level.position = LEVEL_OFFSET
+	# The level's landscape goes around the yard; without one (the test route),
+	# the plain outskirts are the ground.
+	var terrain := level.get_node_or_null("Terrain") as RouteTerrain
+	if terrain:
+		terrain.garage_area = Rect2(HubYard.AREA.position - Vector2(LEVEL_OFFSET.x, LEVEL_OFFSET.z),
+				HubYard.AREA.size)
+	_show_outskirts(terrain == null)
 	add_child(level)
 	level_index = index
 	level.announced.connect(_show_banner)
@@ -326,6 +332,13 @@ func _load_level(index: int) -> void:
 	level.restarted.connect(_results.hide)
 	_board.refresh()
 	print("[%s] loaded %s" % ["host" if multiplayer.is_server() else "client", LEVELS[index].name])
+
+
+## The flat ground around the yard: only while no level brings its own landscape.
+func _show_outskirts(on: bool) -> void:
+	var outskirts := $Outskirts as StaticBody3D
+	outskirts.visible = on
+	(outskirts.get_node("CollisionShape3D") as CollisionShape3D).disabled = not on
 
 
 ## The level after this one in LEVELS (not the test route), or -1.

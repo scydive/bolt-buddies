@@ -139,8 +139,16 @@ Your Godot .NET build opens this project fine; GDScript works in both builds.
   again). Everyone moves on together, keeping the vehicle, its parts and the bank.
 
 **The hub: garage and mission board (done)**
-- The garage is the hub. The game starts there, with the next mission's route already waiting past the garage's
-  edge. Walk up to the **mission board** (the cork board on posts beside the garage) and press **E**.
+- The hub is the crew's **workshop yard**: a fenced junkyard compound that sits inside each level's landscape
+  (meadow hills, desert sand). The game starts there, with the mission's road leading out of the gate.
+  - **The garage shed** (open at the front and right) shelters the vehicle's build bay, with the part shelves
+    along its left wall, a workbench and tool board at the back, and lamps hanging from the roof. Build mode hides
+    the roof and walls so they don't get in the camera's way.
+  - **The gate**: the "BOLT BUDDIES" arch in the front fence. Drive out through it to the start line.
+  - **The market** along the right fence: the three shop counters under strings of flags.
+  - **The mission board** stands by the gate. Tyre stacks, barrels, scrap piles, crates and a practice ramp fill
+    the corners.
+- Walk up to the **mission board** and press **E**.
 - The board lists every mission: what it is, whether it's locked, how often you've finished it, your best time and
   your best haul. Anyone can pick one; it loads for everyone, and the vehicle stays in the garage so you can build
   first and then drive out to the start line. Picking the mission you're on resets it.
@@ -151,7 +159,7 @@ Your Godot .NET build opens this project fine; GDScript works in both builds.
 - The main menu's level list is gone: the board replaces it.
 
 **Shops (done)**
-- Three counters stand in a row behind where the crew spawns. Walk up to one and press **E**.
+- Three counters stand in the yard's market, across from the shed. Walk up to one and press **E**.
 - **Parts**: unlock the parts that cost money (Panel, Big Wheel, Turbo, Winch, Hitch, Corner, Curve, Beam) for the
   whole crew, paid from the crew's bank. The part bins and build mode still sell them too.
 - **Gear**: crew upgrades, paid from the crew's bank, for everyone and for good:
@@ -368,6 +376,7 @@ scripts/mission_board.gd The mission board in the garage (the 3D board and its [
 scripts/mission_screen.gd The mission list it opens: one card per level, Go / Reset
 autoload/progress.gd     The crew's bank, unlocked parts and gear, saved to disk (autoload "Progress")
 autoload/wardrobe.gd     Your own coins, hats and colours, saved to disk (autoload "Wardrobe")
+scripts/hub_yard.gd      The workshop yard: floor, garage shed, fence, gate, market, junk
 scripts/hub_stand.gd     Base for things in the garage you walk up to and press E at
 scripts/shop_stand.gd    The shop counters (parts, gear, wardrobe)
 scripts/shop_screen.gd   The shop list a counter opens; the wardrobe's try-on preview
@@ -398,7 +407,8 @@ scripts/route_piece.gd   Things placed by distance along the route: obstacles, g
 scripts/scatter.gd       Trees, bushes and flowers on the terrain
 shaders/terrain.gdshader The terrain's look
 scripts/menu.gd          Menu UI
-shaders/grid_ground.gdshader  Checkerboard ground
+shaders/grid_ground.gdshader  Checkerboard ground (the test route, the yard's concrete slabs)
+shaders/corrugated.gdshader  Corrugated metal: the shed walls and the yard fence
 ```
 
 ## Sound

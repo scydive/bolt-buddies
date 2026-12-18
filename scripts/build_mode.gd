@@ -125,6 +125,7 @@ func open(target: Vehicle) -> void:
 	get_tree().current_scene.add_child(_camera)
 	_camera.make_current()
 	_show_own_bean(false) # It would stand in the way of the view.
+	get_tree().set_group("hub_cutaway", "visible", false) # The garage's roof and walls too.
 	_focus = Vector3(0, 0.5, 0)
 	_undo.clear()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -146,6 +147,7 @@ func close() -> void:
 	if me:
 		me.camera.make_current()
 	_show_own_bean(true)
+	get_tree().set_group("hub_cutaway", "visible", true)
 	hide()
 	if not Settings.menu_open:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
