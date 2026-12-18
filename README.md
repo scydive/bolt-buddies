@@ -144,11 +144,13 @@ Your Godot .NET build opens this project fine; GDScript works in both builds.
   - **The garage shed** (open at the front and right) shelters the vehicle's build bay, with the part shelves
     along its left wall, a workbench and tool board at the back, and lamps hanging from the roof. Build mode hides
     the roof and walls so they don't get in the camera's way. The part bins are steel crates on pallets, each with
-    a coloured band, under a hanging PARTS sign; an extractor fan turns in the wall.
+    a coloured band, under a hanging PARTS sign; an extractor fan turns in the wall. On the back wall: a clock showing the real time, a "days without an
+    accident: 0" board and a Bolt Cola machine.
   - **The driveway** runs from the build bay out of the gate, with "TO THE ROUTE" and an arrow painted on it. The
     yard's floor and the land outside meet without a step.
   - **The gate**: the "BOLT BUDDIES" arch in the front fence. Drive out through it to the start line.
-  - **The market** along the right fence: the three shop counters under strings of flags.
+  - **The market** along the right fence: the three shop counters under strings of flags that flutter.
+  - The main menu's camera drifts slowly around the yard.
   - **The mission board** stands by the gate. Tyre stacks, barrels, scrap piles, crates, a flag that sways in the
     wind and a practice ramp (wooden planks on steel legs, see HubYard.RAMP_SPOT) fill the corners.
 - Walk up to the **mission board** and press **E**.

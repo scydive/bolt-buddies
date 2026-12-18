@@ -52,6 +52,7 @@ var level_index := -1
 @onready var banner: Label = $UI/Banner
 
 var _banner_left := 0.0
+var _menu_time := 0.0
 ## Keeps the UDP test link alive while it's in use.
 var _test_link: UdpLink
 var _results: ResultsScreen
@@ -146,6 +147,10 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
+	if menu.visible: # The menu's camera drifts slowly around the yard.
+		_menu_time += delta
+		var drift := Vector3(sin(_menu_time * 0.07) * 6.0, sin(_menu_time * 0.11) * 0.8, cos(_menu_time * 0.07) * 1.5 - 1.5)
+		$MenuCamera.look_at_from_position(HubYard.MENU_VIEW_FROM + drift, HubYard.MENU_VIEW_AT)
 	_banner_left -= delta
 	banner.visible = _banner_left > 0.0
 	if area_label.visible:

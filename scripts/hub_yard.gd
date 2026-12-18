@@ -55,6 +55,8 @@ var _rng := RandomNumberGenerator.new()
 ## Things that move a little, so the yard doesn't look frozen.
 var _flag_pivot: Node3D
 var _fan: Node3D
+var _bunting: Array[MeshInstance3D] = []
+var _clock_hands: Array[Node3D] = [] # Hour, minute.
 var _time := 0.0
 
 
@@ -79,6 +81,13 @@ func _process(delta: float) -> void:
 		_fan.rotate_x(delta * 5.0)
 	if _flag_pivot:
 		_flag_pivot.rotation.y = sin(_time * 1.3) * 0.18 + sin(_time * 3.1) * 0.05
+	for i in _bunting.size():
+		_bunting[i].rotation.x = sin(_time * 2.4 + i * 0.7) * 0.25
+	if _clock_hands.size() == 2: # The real time, on this machine. Seen from -Z, +Z turns clockwise.
+		var now := Time.get_time_dict_from_system()
+		var minutes: float = float(now.minute) + float(now.second) / 60.0
+		_clock_hands[0].rotation.z = TAU * (float(now.hour % 12) + minutes / 60.0) / 12.0
+		_clock_hands[1].rotation.z = TAU * minutes / 60.0
 
 
 # --- Floor --------------------------------------------------------------------
@@ -175,6 +184,30 @@ func _build_shed() -> void:
 	for i in 4:
 		_mesh(_box(Vector3(1.5, 0.03, 0.05)), _flat(Color(0.85, 0.85, 0.88), 0.3),
 				Vector3(-1.5, 0.3 + i * 0.28, SHED.end.y - 0.96))
+	# On the back wall: a clock, and a safety record to be proud of.
+	_build_clock(Vector3(1.5, 3.6, SHED.end.y - 0.05))
+	_mesh(_box(Vector3(2.6, 1.5, 0.06)), _flat(Color(0.15, 0.42, 0.25), 0.7), Vector3(5.2, 3.0, SHED.end.y - 0.04))
+	var safety := _label("DAYS WITHOUT\nAN ACCIDENT", 34, Color(0.95, 0.95, 0.9))
+	safety.position = Vector3(5.2, 3.38, SHED.end.y - 0.08)
+	safety.rotation.y = PI
+	add_child(safety)
+	_mesh(_box(Vector3(0.8, 0.6, 0.04)), _flat(Color(0.95, 0.95, 0.9), 0.7), Vector3(5.2, 2.7, SHED.end.y - 0.08))
+	var zero := _label("0", 60, GATE_RED)
+	zero.position = Vector3(5.2, 2.7, SHED.end.y - 0.11)
+	zero.rotation.y = PI
+	add_child(zero)
+	# A drinks machine in the back corner, glowing.
+	var machine_at := Vector3(8.4, 0, SHED.end.y - 0.6)
+	_solid(Vector3(1.3, 2.2, 0.9), _flat(Color(0.85, 0.18, 0.15), 0.4), machine_at + Vector3(0, 1.1, 0))
+	_mesh(_box(Vector3(0.95, 1.1, 0.04)), _glow(Color(0.55, 0.75, 0.95), 0.5), machine_at + Vector3(0, 1.1, -0.46))
+	for row in 3: # Cans behind the glass.
+		for column in 4:
+			_mesh(_cylinder(0.07, 0.2, 8), _flat(FLAG_COLORS[(row + column) % FLAG_COLORS.size()], 0.5),
+					machine_at + Vector3(-0.33 + column * 0.22, 0.75 + row * 0.33, -0.43))
+	var cola := _label("BOLT COLA", 24, Color(1, 0.95, 0.85))
+	cola.position = machine_at + Vector3(0, 1.9, -0.47)
+	cola.rotation.y = PI
+	add_child(cola)
 	# A sign hanging over the part crates, readable from the bay.
 	_mesh(_box(Vector3(0.08, 0.9, 4.2)), _flat(Color(0.97, 0.94, 0.86), 0.6), Vector3(-5.0, 4.4, -2.25),
 			Vector3.ZERO, _cutaway)
@@ -199,6 +232,23 @@ func _build_shed() -> void:
 	# An engine block on a stand, waiting for a vehicle.
 	_solid(Vector3(1.0, 0.9, 0.7), _flat(Color(0.35, 0.36, 0.38), 0.5), Vector3(-12.2, 0.45, SHED.end.y - 2.5))
 	_mesh(_box(Vector3(0.9, 0.2, 0.5)), _flat(Color(0.2, 0.2, 0.22), 0.5), Vector3(-12.2, 1.0, SHED.end.y - 2.5))
+
+
+## A round wall clock facing -Z, its hands set in _process().
+func _build_clock(at: Vector3) -> void:
+	_mesh(_cylinder(0.55, 0.08, 24), _flat(Color(0.95, 0.94, 0.9), 0.6), at, Vector3(PI * 0.5, 0, 0))
+	_mesh(_torus(0.52, 0.62), _flat(Color(0.15, 0.15, 0.16), 0.5), at, Vector3(PI * 0.5, 0, 0))
+	for i in 12:
+		var tick := Vector3(0, 0.44, 0).rotated(Vector3.BACK, TAU * i / 12.0)
+		_mesh(_box(Vector3(0.04, 0.1 if i % 3 == 0 else 0.05, 0.02)), _flat(Color(0.15, 0.15, 0.16), 0.5),
+				at + tick + Vector3(0, 0, -0.05), Vector3(0, 0, TAU * i / 12.0))
+	for length: float in [0.26, 0.4]:
+		var hand := Node3D.new()
+		hand.position = at + Vector3(0, 0, -0.07 - length * 0.03)
+		add_child(hand)
+		_mesh(_box(Vector3(0.05, length, 0.02)), _flat(Color(0.12, 0.12, 0.13), 0.5), Vector3(0, length * 0.5, 0),
+				Vector3.ZERO, hand)
+		_clock_hands.append(hand)
 
 
 func _hanging_lamp(at: Vector3, with_light: bool) -> void:
@@ -368,6 +418,7 @@ func _flag_string(a: Vector3, b: Vector3) -> void:
 		flag.rotation.y = yaw
 		flag.scale = Vector3(1.0, 1.0, 0.12)
 		flag.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_bunting.append(flag)
 
 
 # --- Junk around the edges ----------------------------------------------------
