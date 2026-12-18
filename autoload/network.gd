@@ -30,6 +30,8 @@ var last_message := ""
 var peers_with_level := {}
 ## A Steam lobby to join after the scene reloads (an invite accepted mid-game).
 var pending_lobby := 0
+## The port we host direct (ENet) games on; 0 when we're not hosting one.
+var hosted_port := 0
 
 # --- Shared clock -----------------------------------------------------------
 # The host's clock is the "true" time. Clients estimate the difference
@@ -81,9 +83,41 @@ func host_game(port: int = DEFAULT_PORT) -> Error:
 	if err != OK:
 		return err
 	multiplayer.multiplayer_peer = peer
+	hosted_port = port
 	_reset_clock()
 	_clock_has_sample = true # The host IS the clock.
 	return OK
+
+
+## The addresses friends can join this PC with, most useful first:
+## [{kind = "Tailscale" / "LAN" / "Network", address = "100.101.1.2"}, ...].
+## Tailscale hands out 100.64.0.0 - 100.127.255.255; home networks use
+## 192.168.x, 10.x and 172.16-31.x. Loopback and "no network" (169.254.x)
+## addresses are left out, and so is IPv6 (people type these by hand).
+static func join_addresses() -> Array[Dictionary]:
+	var found: Array[Dictionary] = []
+	for address: String in IP.get_local_addresses():
+		var kind := address_kind(address)
+		if not kind.is_empty():
+			found.append({kind = kind, address = address})
+	var order := ["Tailscale", "LAN", "Network"]
+	found.sort_custom(func(x: Dictionary, y: Dictionary) -> bool:
+		return order.find(x.kind) < order.find(y.kind))
+	return found
+
+
+## "Tailscale", "LAN" or "Network"; "" for addresses nobody else can use.
+static func address_kind(address: String) -> String:
+	var parts := address.split(".")
+	if parts.size() != 4 or address.begins_with("127.") or address.begins_with("169.254."):
+		return ""
+	var a := parts[0].to_int()
+	var b := parts[1].to_int()
+	if a == 100 and b >= 64 and b <= 127:
+		return "Tailscale"
+	if a == 192 and b == 168 or a == 10 or a == 172 and b >= 16 and b <= 31:
+		return "LAN"
+	return "Network"
 
 
 func join_game(address: String, port: int = DEFAULT_PORT) -> Error:
@@ -104,6 +138,7 @@ func host_on_link(link: Object) -> Error:
 	if err != OK:
 		return err
 	multiplayer.multiplayer_peer = peer
+	hosted_port = 0 # Friends come in through the link, not an address.
 	_reset_clock()
 	_clock_has_sample = true
 	return OK
@@ -127,6 +162,7 @@ func is_steam_game() -> bool:
 
 
 func leave_game() -> void:
+	hosted_port = 0
 	_clock_timer.stop()
 	if multiplayer.multiplayer_peer:
 		multiplayer.multiplayer_peer.close()

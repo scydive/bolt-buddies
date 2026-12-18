@@ -65,6 +65,17 @@ func _add_steam_section() -> void:
 	var vbox := name_edit.get_parent()
 	vbox.add_child(box)
 	vbox.move_child(box, address_edit.get_index() - 1)
+	# Where friends find this PC if it hosts (Esc in game has Copy buttons).
+	var found := Network.join_addresses()
+	if not found.is_empty():
+		var mine := Label.new()
+		mine.text = "This PC: " + "   ".join(found.map(func(entry: Dictionary) -> String:
+				return "%s %s" % [entry.kind, entry.address]))
+		mine.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		mine.add_theme_font_size_override("font_size", 13)
+		mine.modulate = Color(1, 1, 1, 0.7)
+		vbox.add_child(mine)
+		vbox.move_child(mine, address_edit.get_index())
 
 
 func _read_common() -> int:

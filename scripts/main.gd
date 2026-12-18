@@ -151,7 +151,7 @@ func _process(delta: float) -> void:
 		_menu_time += delta
 		var drift := Vector3(sin(_menu_time * 0.07) * 6.0, sin(_menu_time * 0.11) * 0.8, cos(_menu_time * 0.07) * 1.5 - 1.5)
 		$MenuCamera.look_at_from_position(HubYard.MENU_VIEW_FROM + drift, HubYard.MENU_VIEW_AT)
-	_banner_left -= delta
+	_banner_left -= minf(delta, 0.1) # A loading hitch shouldn't eat the whole banner.
 	banner.visible = _banner_left > 0.0
 	if area_label.visible:
 		var level := _level()
@@ -172,6 +172,9 @@ func _host(port: int) -> void:
 		menu.set_status("Could not host on port %d: %s" % [port, error_string(err)])
 		return
 	_start_hosting()
+	var found := Network.join_addresses()
+	if not found.is_empty():
+		_show_banner("You're hosting!\nJoin address: %s\n(Esc to copy)" % found[0].address, 8.0)
 
 
 func _start_hosting() -> void:

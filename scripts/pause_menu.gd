@@ -11,6 +11,7 @@ signal closed
 var _main: VBoxContainer
 var _settings: VBoxContainer
 var _invite: Button
+var _addresses: VBoxContainer
 
 
 func _ready() -> void:
@@ -40,6 +41,8 @@ func _ready() -> void:
 	_add_button(_main, "Resume", close)
 	_add_button(_main, "Settings", _show_settings.bind(true))
 	_invite = _add_button(_main, "Invite friends (Steam)", SteamLink.invite_friends)
+	_addresses = VBoxContainer.new()
+	_main.add_child(_addresses)
 	_add_button(_main, "Leave game", func() -> void: leave_pressed.emit())
 	_add_button(_main, "Quit to desktop", func() -> void: get_tree().quit())
 
@@ -57,6 +60,7 @@ func is_open() -> bool:
 func open() -> void:
 	_show_settings(false)
 	_invite.visible = Network.is_steam_game()
+	_fill_addresses()
 	show()
 	Settings.menu_open = true
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -123,6 +127,45 @@ func _build_settings() -> void:
 
 
 # --- Small builders -------------------------------------------------------------
+
+## When we host a direct game: the addresses friends can type in, with Copy.
+func _fill_addresses() -> void:
+	for child in _addresses.get_children():
+		child.queue_free()
+	_addresses.visible = multiplayer.has_multiplayer_peer() and multiplayer.is_server() \
+			and Network.hosted_port > 0
+	if not _addresses.visible:
+		return
+	_addresses.add_child(HSeparator.new())
+	var heading := Label.new()
+	heading.text = "Friends join with:"
+	_addresses.add_child(heading)
+	var port := "" if Network.hosted_port == Network.DEFAULT_PORT else "  (port %d)" % Network.hosted_port
+	var found := Network.join_addresses()
+	if found.is_empty():
+		var none := Label.new()
+		none.text = "No network found. Same PC only: 127.0.0.1"
+		none.modulate = Color(1, 1, 1, 0.7)
+		_addresses.add_child(none)
+	for entry: Dictionary in found:
+		var row := HBoxContainer.new()
+		var kind := Label.new()
+		kind.text = entry.kind
+		kind.custom_minimum_size.x = 90
+		kind.modulate = Color(1, 1, 1, 0.7)
+		row.add_child(kind)
+		var address := Label.new()
+		address.text = entry.address + port
+		address.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(address)
+		var copy := Button.new()
+		copy.text = "Copy"
+		copy.pressed.connect(func() -> void:
+			DisplayServer.clipboard_set(entry.address)
+			copy.text = "Copied!")
+		row.add_child(copy)
+		_addresses.add_child(row)
+
 
 func _add_title(parent: Control, text: String) -> void:
 	var title := Label.new()

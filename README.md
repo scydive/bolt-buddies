@@ -362,7 +362,9 @@ Notes:
 
 ## Play with friends (direct IP)
 
-- **Same network (LAN):** the host finds their local IP (for example `192.168.1.23`, from `ipconfig`) and friends join with it.
+- **Finding your address:** the main menu shows this PC's addresses ("This PC: Tailscale 100.x.x.x  LAN 192.168.x.x").
+  After you host, a banner shows the best one, and the Esc menu lists them all with **Copy** buttons.
+- **Same network (LAN):** friends join with the host's LAN address (for example `192.168.1.23`).
 - **Over the internet:** the host forwards **UDP port 7777** on their router, and friends join with the host's public IP.
   - The easier way is a virtual LAN tool (Tailscale, ZeroTier and similar), then use the LAN address.
 - Windows Firewall will ask the host to allow Godot or the game the first time. Click allow.
