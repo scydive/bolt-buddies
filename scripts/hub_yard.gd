@@ -196,8 +196,8 @@ func _build_shed() -> void:
 	zero.position = Vector3(5.2, 2.7, SHED.end.y - 0.11)
 	zero.rotation.y = PI
 	add_child(zero)
-	# A drinks machine in the back corner, glowing.
-	var machine_at := Vector3(8.4, 0, SHED.end.y - 0.6)
+	# A drinks machine against the back wall, glowing. Press E for a can.
+	var machine_at := Vector3(3.0, 0, SHED.end.y - 0.6) # Clear of the parked trailer.
 	_solid(Vector3(1.3, 2.2, 0.9), _flat(Color(0.85, 0.18, 0.15), 0.4), machine_at + Vector3(0, 1.1, 0))
 	_mesh(_box(Vector3(0.95, 1.1, 0.04)), _glow(Color(0.55, 0.75, 0.95), 0.5), machine_at + Vector3(0, 1.1, -0.46))
 	for row in 3: # Cans behind the glass.
@@ -208,6 +208,12 @@ func _build_shed() -> void:
 	cola.position = machine_at + Vector3(0, 1.9, -0.47)
 	cola.rotation.y = PI
 	add_child(cola)
+	_mesh(_box(Vector3(0.6, 0.22, 0.04)), _flat(Color(0.08, 0.08, 0.09), 0.6), machine_at + Vector3(0, 0.32, -0.46))
+	var stand := ColaMachine.new() # Press E for a can.
+	stand.name = "ColaMachine"
+	stand.position = machine_at
+	add_child(stand)
+	_build_dust()
 	# A sign hanging over the part crates, readable from the bay.
 	_mesh(_box(Vector3(0.08, 0.9, 4.2)), _flat(Color(0.97, 0.94, 0.86), 0.6), Vector3(-5.0, 4.4, -2.25),
 			Vector3.ZERO, _cutaway)
@@ -232,6 +238,51 @@ func _build_shed() -> void:
 	# An engine block on a stand, waiting for a vehicle.
 	_solid(Vector3(1.0, 0.9, 0.7), _flat(Color(0.35, 0.36, 0.38), 0.5), Vector3(-12.2, 0.45, SHED.end.y - 2.5))
 	_mesh(_box(Vector3(0.9, 0.2, 0.5)), _flat(Color(0.2, 0.2, 0.22), 0.5), Vector3(-12.2, 1.0, SHED.end.y - 2.5))
+
+
+## Specks of dust drifting in the shed's lamp light.
+func _build_dust() -> void:
+	var dust := GPUParticles3D.new()
+	dust.name = "Dust"
+	dust.amount = 160
+	dust.lifetime = 14.0
+	dust.preprocess = 14.0
+	dust.visibility_aabb = AABB(Vector3(-13, -3, -9), Vector3(26, 6, 18))
+	var process := ParticleProcessMaterial.new()
+	process.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
+	process.emission_box_extents = Vector3(SHED.size.x * 0.5, 2.2, SHED.size.y * 0.5)
+	process.gravity = Vector3(0, -0.01, 0)
+	process.direction = Vector3(1, 0.2, 0)
+	process.spread = 180.0
+	process.initial_velocity_min = 0.02
+	process.initial_velocity_max = 0.08
+	process.turbulence_enabled = true
+	process.turbulence_noise_strength = 0.4
+	process.turbulence_noise_speed_random = 0.2
+	var fade := Gradient.new() # In, glint, out.
+	fade.set_color(0, Color(1, 1, 1, 0))
+	fade.add_point(0.2, Color(1, 1, 1, 1))
+	fade.add_point(0.8, Color(1, 1, 1, 1))
+	fade.set_color(fade.get_point_count() - 1, Color(1, 1, 1, 0))
+	var ramp := GradientTexture1D.new()
+	ramp.gradient = fade
+	process.color_ramp = ramp
+	dust.process_material = process
+	var speck := QuadMesh.new()
+	speck.size = Vector2(0.025, 0.025)
+	var look := StandardMaterial3D.new()
+	look.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	look.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	look.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	look.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	look.vertex_color_use_as_albedo = true
+	look.albedo_color = Color(1, 0.9, 0.7, 0.5)
+	speck.material = look
+	dust.draw_pass_1 = speck
+	dust.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var middle := SHED.get_center()
+	dust.position = Vector3(middle.x, 2.6, middle.y)
+	_cutaway.add_child(dust)
 
 
 ## A round wall clock facing -Z, its hands set in _process().

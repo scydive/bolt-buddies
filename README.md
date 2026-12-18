@@ -145,7 +145,9 @@ Your Godot .NET build opens this project fine; GDScript works in both builds.
     along its left wall, a workbench and tool board at the back, and lamps hanging from the roof. Build mode hides
     the roof and walls so they don't get in the camera's way. The part bins are steel crates on pallets, each with
     a coloured band, under a hanging PARTS sign; an extractor fan turns in the wall. On the back wall: a clock showing the real time, a "days without an
-    accident: 0" board and a Bolt Cola machine.
+    accident: 0" board and a Bolt Cola machine: press **E** at it and a can clunks out and rolls across the
+    floor (just for fun: everyone sees it, nothing is kept; now and then it pays out a jackpot). Dust drifts in the
+    lamp light.
   - **The driveway** runs from the build bay out of the gate, with "TO THE ROUTE" and an arrow painted on it. The
     yard's floor and the land outside meet without a step.
   - **The gate**: the "BOLT BUDDIES" arch in the front fence. Drive out through it to the start line.
@@ -383,6 +385,7 @@ autoload/progress.gd     The crew's bank, unlocked parts and gear, saved to disk
 autoload/wardrobe.gd     Your own coins, hats and colours, saved to disk (autoload "Wardrobe")
 scripts/hub_yard.gd      The workshop yard: floor, garage shed, fence, gate, market, junk
 scripts/hub_stand.gd     Base for things in the garage you walk up to and press E at
+scripts/cola_machine.gd  The Bolt Cola machine: E drops a (just-for-show) can for everyone
 scripts/shop_stand.gd    The shop counters (parts, gear, wardrobe)
 scripts/shop_screen.gd   The shop list a counter opens; the wardrobe's try-on preview
 scripts/shop_catalog.gd  What the gear shop and the wardrobe sell, and the prices
