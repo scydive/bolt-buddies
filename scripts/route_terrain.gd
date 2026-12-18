@@ -272,7 +272,14 @@ func _height(x: float, z: float, near: Array) -> float:
 	# Flat around the garage, and just under its floor inside it.
 	var garage := Vector2(maxf(maxf(garage_area.position.x - x, x - garage_area.end.x), 0.0),
 			maxf(maxf(garage_area.position.y - z, z - garage_area.end.y), 0.0)).length()
-	h = lerpf(-0.1, h, smoothstep(0.0, 50.0, garage))
+	# Just under the floor near its edges, so there's no step at the gate (and
+	# no slab edge showing); further in, a bit lower, so the two don't flicker.
+	var inside := minf(minf(x - garage_area.position.x, garage_area.end.x - x),
+			minf(z - garage_area.position.y, garage_area.end.y - z))
+	if garage > 0.0:
+		h = lerpf(-0.02, h, smoothstep(0.0, 50.0, garage))
+	else:
+		h = -0.1 if inside > cell_size * 1.5 else -0.02
 	# Mountains along the edges of the map.
 	var end := grid_origin + Vector2(grid_width - 1, grid_depth - 1) * cell_size
 	var edge := minf(minf(x - grid_origin.x, end.x - x), minf(z - grid_origin.y, end.y - z))

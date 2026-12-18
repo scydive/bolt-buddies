@@ -22,6 +22,8 @@ var _price_tag: Label3D
 func _ready() -> void:
 	add_to_group("part_bins")
 	prompt.visible = false
+	$Mesh.visible = false # The plain box from the scene; we build a proper crate instead.
+	add_child(_build_crate(part_type))
 	_preview = Parts.build_preview(part_type)
 	_preview.position = Vector3(0, 1.5, 0)
 	_preview.scale = Vector3.ONE * 0.7
@@ -99,6 +101,49 @@ func _set_dim(node: Node, dim: bool) -> void:
 		if child is GeometryInstance3D:
 			child.transparency = 0.55 if dim else 0.0
 		_set_dim(child, dim)
+
+
+## A steel parts crate on a wooden pallet, with a coloured band so the bins
+## are easy to tell apart. Same size as the collision box (1.2 x 0.8 x 1.2).
+static func _build_crate(type: Parts.Type) -> Node3D:
+	const BANDS := [Color(0.92, 0.35, 0.2), Color(0.98, 0.75, 0.2), Color(0.3, 0.62, 0.92),
+			Color(0.4, 0.75, 0.4), Color(0.7, 0.45, 0.85)]
+	var root := Node3D.new()
+	var wood := _material(Color(0.55, 0.38, 0.22), 0.9)
+	var steel := _material(Color(0.36, 0.4, 0.44), 0.55)
+	var inside := _material(Color(0.16, 0.17, 0.19), 0.8)
+	var band := _material(BANDS[int(type) % BANDS.size()], 0.6)
+	# The pallet: three runners and a deck.
+	for x: float in [-0.5, 0.0, 0.5]:
+		_add_box(root, Vector3(0.14, 0.1, 1.2), wood, Vector3(x, 0.05, 0))
+	_add_box(root, Vector3(1.2, 0.05, 1.2), wood, Vector3(0, 0.125, 0))
+	# The crate: four walls around a dark inside, a rim, and the band.
+	_add_box(root, Vector3(1.08, 0.6, 1.08), inside, Vector3(0, 0.45, 0))
+	for side: float in [-1.0, 1.0]:
+		_add_box(root, Vector3(1.14, 0.64, 0.06), steel, Vector3(0, 0.47, side * 0.55))
+		_add_box(root, Vector3(0.06, 0.64, 1.14), steel, Vector3(side * 0.55, 0.47, 0))
+		_add_box(root, Vector3(1.2, 0.05, 0.08), steel, Vector3(0, 0.79, side * 0.56))
+		_add_box(root, Vector3(0.08, 0.05, 1.2), steel, Vector3(side * 0.56, 0.79, 0))
+		_add_box(root, Vector3(1.16, 0.12, 0.07), band, Vector3(0, 0.6, side * 0.555))
+		_add_box(root, Vector3(0.07, 0.12, 1.16), band, Vector3(side * 0.555, 0.6, 0))
+	return root
+
+
+static func _material(color: Color, roughness: float) -> StandardMaterial3D:
+	var material := StandardMaterial3D.new()
+	material.albedo_color = color
+	material.roughness = roughness
+	return material
+
+
+static func _add_box(parent: Node3D, size: Vector3, material: Material, at: Vector3) -> void:
+	var mesh := BoxMesh.new()
+	mesh.size = size
+	var node := MeshInstance3D.new()
+	node.mesh = mesh
+	node.material_override = material
+	node.position = at
+	parent.add_child(node)
 
 
 static func _build_padlock() -> Node3D:

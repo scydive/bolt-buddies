@@ -15,7 +15,7 @@ Your Godot .NET build opens this project fine; GDScript works in both builds.
 - A driver seat: press **E** near the front of the bed. The driver's WASD input is sent to the host.
 - Ride along on the bed, jump around while it moves, and jump off with its momentum.
 - **R** flips the vehicle back onto its wheels.
-- A jump ramp straight ahead of the vehicle.
+- A practice jump ramp in the yard.
 - Physics interpolation is on, so movement looks smooth on high-refresh monitors.
 - Vehicles push players out of the way, and launch them on hard hits.
 
@@ -143,11 +143,14 @@ Your Godot .NET build opens this project fine; GDScript works in both builds.
   (meadow hills, desert sand). The game starts there, with the mission's road leading out of the gate.
   - **The garage shed** (open at the front and right) shelters the vehicle's build bay, with the part shelves
     along its left wall, a workbench and tool board at the back, and lamps hanging from the roof. Build mode hides
-    the roof and walls so they don't get in the camera's way.
+    the roof and walls so they don't get in the camera's way. The part bins are steel crates on pallets, each with
+    a coloured band, under a hanging PARTS sign; an extractor fan turns in the wall.
+  - **The driveway** runs from the build bay out of the gate, with "TO THE ROUTE" and an arrow painted on it. The
+    yard's floor and the land outside meet without a step.
   - **The gate**: the "BOLT BUDDIES" arch in the front fence. Drive out through it to the start line.
   - **The market** along the right fence: the three shop counters under strings of flags.
-  - **The mission board** stands by the gate. Tyre stacks, barrels, scrap piles, crates and a practice ramp fill
-    the corners.
+  - **The mission board** stands by the gate. Tyre stacks, barrels, scrap piles, crates, a flag that sways in the
+    wind and a practice ramp (wooden planks on steel legs, see HubYard.RAMP_SPOT) fill the corners.
 - Walk up to the **mission board** and press **E**.
 - The board lists every mission: what it is, whether it's locked, how often you've finished it, your best time and
   your best haul. Anyone can pick one; it loads for everyone, and the vehicle stays in the garage so you can build

@@ -33,6 +33,9 @@ const BOARD_FACES := Vector3(2, 0, -6)
 ## Where the menu's camera looks from, and at: in through the gate.
 const MENU_VIEW_FROM := Vector3(17, 8, -30)
 const MENU_VIEW_AT := Vector3(-1, 2, -1)
+## The practice ramp in the yard's back corner: where, and how steep (degrees).
+const RAMP_SPOT := Vector3(17, 1, 14.5)
+const RAMP_TILT := 15.0
 
 const CONCRETE := Color(0.5, 0.47, 0.42)
 const ASPHALT := Color(0.3, 0.28, 0.26)
@@ -49,6 +52,10 @@ const FLAG_COLORS := [Color(0.92, 0.25, 0.2), Color(0.98, 0.8, 0.2), Color(0.3, 
 var _materials := {}
 var _cutaway: Node3D
 var _rng := RandomNumberGenerator.new()
+## Things that move a little, so the yard doesn't look frozen.
+var _flag_pivot: Node3D
+var _fan: Node3D
+var _time := 0.0
 
 
 func _ready() -> void:
@@ -63,6 +70,15 @@ func _ready() -> void:
 	_build_gate()
 	_build_market()
 	_build_junk()
+	_build_ramp()
+
+
+func _process(delta: float) -> void:
+	_time += delta
+	if _fan:
+		_fan.rotate_x(delta * 5.0)
+	if _flag_pivot:
+		_flag_pivot.rotation.y = sin(_time * 1.3) * 0.18 + sin(_time * 3.1) * 0.05
 
 
 # --- Floor --------------------------------------------------------------------
@@ -81,6 +97,14 @@ func _build_floor() -> void:
 	var drive_to := SHED.position.y
 	_mesh(_box(Vector3(GATE_HALF_WIDTH * 2.0 - 1.0, 0.02, drive_to - drive_from)), _flat(ASPHALT, 0.9),
 			Vector3(0, 0.01, (drive_from + drive_to) * 0.5))
+	# Painted on the driveway, for whoever's driving out: an arrow and a hint.
+	for side: float in [-1.0, 1.0]:
+		_mesh(_box(Vector3(0.35, 0.02, 2.4)), _flat(Color(0.92, 0.9, 0.84), 0.7),
+				Vector3(side * 0.75, 0.022, -13.6), Vector3(0, side * 0.75, 0))
+	var hint := _label("TO THE ROUTE", 110, Color(0.92, 0.9, 0.84))
+	hint.position = Vector3(0, 0.025, -11.0)
+	hint.rotation = Vector3(-PI * 0.5, 0, 0) # Flat on the ground, read driving out.
+	add_child(hint)
 	# The shed's own floor: warmer, so it doesn't go blue in the shade.
 	var shed_mid := SHED.get_center()
 	_mesh(_box(Vector3(SHED.size.x, 0.01, SHED.size.y)), _flat(Color(0.58, 0.47, 0.36), 0.9),
@@ -151,6 +175,27 @@ func _build_shed() -> void:
 	for i in 4:
 		_mesh(_box(Vector3(1.5, 0.03, 0.05)), _flat(Color(0.85, 0.85, 0.88), 0.3),
 				Vector3(-1.5, 0.3 + i * 0.28, SHED.end.y - 0.96))
+	# A sign hanging over the part crates, readable from the bay.
+	_mesh(_box(Vector3(0.08, 0.9, 4.2)), _flat(Color(0.97, 0.94, 0.86), 0.6), Vector3(-5.0, 4.4, -2.25),
+			Vector3.ZERO, _cutaway)
+	for z: float in [-3.8, -0.7]:
+		_mesh(_cylinder(0.02, 1.4, 4), _flat(Color(0.15, 0.15, 0.15), 0.5), Vector3(-5.0, 5.55, z),
+				Vector3.ZERO, _cutaway)
+	var parts := _label("PARTS", 110, GATE_RED)
+	parts.position = Vector3(-4.95, 4.4, -2.25)
+	parts.rotation.y = PI * 0.5 # Faces +X, the bay.
+	_cutaway.add_child(parts)
+	# A big extractor fan in the left wall.
+	var fan_at := Vector3(SHED.position.x + 0.05, 4.2, 4.5)
+	var housing := _mesh(_torus(0.9, 1.05), _flat(STEEL, 0.5), fan_at, Vector3(0, 0, PI * 0.5), _cutaway)
+	housing.scale = Vector3(1.0, 0.4, 1.0)
+	_fan = Node3D.new()
+	_fan.position = fan_at + Vector3(0.1, 0, 0)
+	_cutaway.add_child(_fan)
+	_mesh(_sphere(0.15), _flat(Color(0.2, 0.2, 0.22), 0.5), Vector3.ZERO, Vector3.ZERO, _fan)
+	for i in 4:
+		_mesh(_box(Vector3(0.04, 0.8, 0.28)), _flat(Color(0.6, 0.62, 0.64), 0.4),
+				Vector3(0, 0.45, 0).rotated(Vector3.RIGHT, i * PI * 0.5), Vector3(i * PI * 0.5, 0.35, 0), _fan)
 	# An engine block on a stand, waiting for a vehicle.
 	_solid(Vector3(1.0, 0.9, 0.7), _flat(Color(0.35, 0.36, 0.38), 0.5), Vector3(-12.2, 0.45, SHED.end.y - 2.5))
 	_mesh(_box(Vector3(0.9, 0.2, 0.5)), _flat(Color(0.2, 0.2, 0.22), 0.5), Vector3(-12.2, 1.0, SHED.end.y - 2.5))
@@ -341,12 +386,16 @@ func _build_junk() -> void:
 		_crate_stack(spot)
 	# A flag pole in the corner by the gate, with the crew's colours.
 	_solid(Vector3(0.14, 8.0, 0.14), _flat(Color(0.85, 0.85, 0.88), 0.3), Vector3(-25.5, 4.0, -13.5))
-	var flag := _mesh(_box(Vector3(2.0, 1.2, 0.04)), _flat(Color(0.95, 0.55, 0.12), 0.8), Vector3(-24.45, 7.3, -13.5))
+	_flag_pivot = Node3D.new() # The flag swings about the pole.
+	_flag_pivot.position = Vector3(-25.5, 7.3, -13.5)
+	add_child(_flag_pivot)
+	var flag := _mesh(_box(Vector3(2.0, 1.2, 0.04)), _flat(Color(0.95, 0.55, 0.12), 0.8), Vector3(1.05, 0, 0),
+			Vector3.ZERO, _flag_pivot)
 	flag.name = "Flag"
 	var bolt := _label("B", 120, Color(0.2, 0.15, 0.1))
-	bolt.position = Vector3(-24.45, 7.3, -13.53)
+	bolt.position = Vector3(1.05, 0, -0.03)
 	bolt.rotation.y = PI
-	add_child(bolt)
+	_flag_pivot.add_child(bolt)
 
 
 func _tyre_stack(at: Vector3, count: int) -> void:
@@ -414,6 +463,34 @@ func _crate_stack(at: Vector3) -> void:
 			Vector3(0, 0.15, 0))
 	_solid(Vector3(1.1, 1.1, 1.1), _flat(color.lightened(0.05), 0.9), at + Vector3(0.6, 1.75, 0.05),
 			Vector3(0, -0.3, 0))
+
+
+# --- The practice ramp ---------------------------------------------------------
+
+## A wooden ramp on steel legs, with hazard paint at the bottom edge.
+func _build_ramp() -> void:
+	var size := Vector3(4, 0.4, 8)
+	var ramp := _solid(size, _flat(Color(0.62, 0.46, 0.3), 0.9), RAMP_SPOT, Vector3(deg_to_rad(RAMP_TILT), 0, 0))
+	ramp.name = "PracticeRamp"
+	# Planks: dark gaps across the top.
+	for i in 11:
+		_mesh(_box(Vector3(size.x, 0.02, 0.05)), _flat(Color(0.3, 0.2, 0.12), 0.9),
+				Vector3(0, size.y * 0.5 + 0.005, -size.z * 0.5 + 0.7 + i * 0.66), Vector3.ZERO, ramp)
+	# Steel rails along the sides.
+	for side: float in [-1.0, 1.0]:
+		_mesh(_box(Vector3(0.12, 0.5, size.z)), _flat(STEEL, 0.5), Vector3(side * (size.x * 0.5 + 0.06), 0, 0),
+				Vector3.ZERO, ramp)
+	# Hazard stripes at the top lip, where it drops off.
+	for i in 8:
+		_mesh(_box(Vector3(0.5, 0.02, 0.35)), _flat(PAINT if i % 2 == 0 else Color(0.1, 0.1, 0.1), 0.6),
+				Vector3(-size.x * 0.5 + 0.25 + i * 0.5, size.y * 0.5 + 0.012, -size.z * 0.5 + 0.2), Vector3.ZERO, ramp)
+	# Legs under the high end, down to the floor.
+	var top := ramp.transform * Vector3(0, -size.y * 0.5, -size.z * 0.5 + 0.4)
+	for side: float in [-1.0, 1.0]:
+		_mesh(_box(Vector3(0.18, top.y, 0.18)), _flat(STEEL, 0.5),
+				Vector3(RAMP_SPOT.x + side * (size.x * 0.5 - 0.3), top.y * 0.5, top.z))
+	_mesh(_box(Vector3(size.x - 0.4, 0.12, 0.12)), _flat(STEEL, 0.5),
+			Vector3(RAMP_SPOT.x, top.y * 0.5, top.z))
 
 
 # --- Building blocks ----------------------------------------------------------
