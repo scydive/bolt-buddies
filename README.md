@@ -315,6 +315,7 @@ Your Godot .NET build opens this project fine; GDScript works in both builds.
 | Shift | Fire the boosters (when driving) |
 | Mouse | Look |
 | B | Garage build mode (near the vehicle in the garage, hands empty); B or Esc again to finish |
+| H | Show or hide the controls list on the right of the screen (remembered between games) |
 | Esc | Pause menu: settings (mouse, view, sound, window), invite friends, leave. The game keeps running for the others |
 
 ## Test multiplayer on one PC
@@ -386,6 +387,7 @@ scripts/mission_screen.gd The mission list it opens: one card per level, Go / Re
 autoload/progress.gd     The crew's bank, unlocked parts and gear, saved to disk (autoload "Progress")
 autoload/wardrobe.gd     Your own coins, hats and colours, saved to disk (autoload "Wardrobe")
 scripts/hub_yard.gd      The workshop yard: floor, garage shed, fence, gate, market, junk
+scripts/controls_panel.gd The controls list in game (H shows or hides it)
 scripts/hub_stand.gd     Base for things in the garage you walk up to and press E at
 scripts/cola_machine.gd  The Bolt Cola machine: E drops a (just-for-show) can for everyone
 scripts/shop_stand.gd    The shop counters (parts, gear, wardrobe)

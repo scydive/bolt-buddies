@@ -53,6 +53,7 @@ var level_index := -1
 
 var _banner_left := 0.0
 var _menu_time := 0.0
+var _controls: ControlsPanel
 ## Keeps the UDP test link alive while it's in use.
 var _test_link: UdpLink
 var _results: ResultsScreen
@@ -127,6 +128,9 @@ func _ready() -> void:
 	Progress.item_bought.connect(func(id: String) -> void:
 		_show_banner("The crew bought %s!" % ShopCatalog.ITEMS[id].name, 3.0)
 		Sfx.play_ui("chime", -2.0))
+	_controls = ControlsPanel.new()
+	$UI.add_child(_controls)
+	_controls.hide()
 	_pause = PauseMenu.new()
 	$UI.add_child(_pause) # On top of everything.
 	_pause.leave_pressed.connect(_leave_game)
@@ -158,12 +162,15 @@ func _process(delta: float) -> void:
 		area_label.text = level.status_text() if level else ""
 	hud_label.visible = not menu.visible and not _build.active
 	area_label.visible = hud_label.visible
+	_controls.visible = hud_label.visible and Settings.show_controls and not Settings.input_blocked() \
+			and not _results.visible
 	if hud_label.visible:
 		var role := "Host" if multiplayer.is_server() else "Client"
 		var invite := "  |  F1 invite friends" if Network.is_steam_game() else ""
-		hud_label.text = "%s  |  Players: %d  |  Bank: $%d  Coins: %d%s  |  WASD move/drive  Space jump/brake  Shift boost  |  E grab/drive/sit/buy  LMB place/throw  RMB take  Q rotate  |  R flip  T regroup  V view  1-3 tools%s" \
+		hud_label.text = "%s  |  Players: %d  |  Bank: $%d  |  Coins: %d%s%s%s" \
 				% [role, players.get_child_count(), Progress.bank, Wardrobe.coins, invite,
-				"  |  B build mode" if _build_target() else ""]
+				"  |  B build mode" if _build_target() else "",
+				"" if Settings.show_controls else "  |  H controls"]
 
 
 func _host(port: int) -> void:
@@ -287,6 +294,14 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo \
 			and event.physical_keycode == KEY_F1 and Network.is_steam_game():
 		SteamLink.invite_friends()
+		get_viewport().set_input_as_handled()
+		return
+	# H: show or hide the controls list.
+	if event is InputEventKey and event.pressed and not event.echo \
+			and event.physical_keycode == KEY_H and not menu.visible and not Settings.input_blocked() \
+			and get_viewport().gui_get_focus_owner() == null:
+		Settings.show_controls = not Settings.show_controls
+		Settings.save()
 		get_viewport().set_input_as_handled()
 		return
 	# Tab: show or hide the results again after finishing.

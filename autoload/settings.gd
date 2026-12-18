@@ -28,6 +28,8 @@ var fullscreen := false
 var vsync := true
 ## 0 = no limit.
 var max_fps := 0
+## Show the controls list in game (H toggles it).
+var show_controls := true
 
 ## True while the pause menu is open: the player ignores game keys.
 var menu_open := false
@@ -63,6 +65,7 @@ func load_settings() -> void:
 		fullscreen = file.get_value("window", "fullscreen", fullscreen)
 		vsync = file.get_value("window", "vsync", vsync)
 		max_fps = file.get_value("window", "max_fps", max_fps)
+		show_controls = file.get_value("controls", "show_list", show_controls)
 	apply()
 
 
@@ -78,6 +81,7 @@ func save() -> void:
 	file.set_value("window", "fullscreen", fullscreen)
 	file.set_value("window", "vsync", vsync)
 	file.set_value("window", "max_fps", max_fps)
+	file.set_value("controls", "show_list", show_controls)
 	file.save(SAVE_PATH)
 
 
